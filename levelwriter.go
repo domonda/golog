@@ -8,7 +8,7 @@ import (
 // LevelWriter writes unstructured messages to a Logger with a fixed Level.
 // It can be used as a shim/wrapper for third party packages
 // that need a standard log.Logger, an io.Writer,
-// or an an interface implementation with a Printf method.
+// or an interface implementation with a Printf method.
 type LevelWriter struct {
 	logger *Logger
 	level  Level
@@ -51,8 +51,7 @@ func (w *LevelWriter) Func() func(format string, v ...any) {
 	}
 }
 
-// StdLogger returns a new log.Logger that writes to the LevelWriter.
-// See https://golang.org/pkg/log/
+// StdLogger returns a new [log.Logger] that writes to the LevelWriter.
 func (w *LevelWriter) StdLogger() *log.Logger {
 	return log.New(w, "", 0)
 }

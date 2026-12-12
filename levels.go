@@ -92,7 +92,7 @@ func (l *Levels) NamesSorted() []string {
 	return names
 }
 
-// LevelOfName returns the [Level] with a give name.
+// LevelOfName returns the [Level] with a given name.
 // If name is formatted as an integer and within [LevelMin..LevelMax]
 // then a level with that integer value will be returned.
 // This is the inverse operation to what Levels.Name(unnamedLevel) returns.

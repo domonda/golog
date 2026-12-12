@@ -1,32 +1,29 @@
-// Package mempool provides memory pool implementations for common Go types
+// Package mempool provides generic memory pools for common Go types
 // to reduce garbage collection pressure and improve performance in high-throughput
-// logging scenarios. It includes pools for maps, slices, and pointers with
-// automatic clearing and capacity management.
+// logging scenarios. It includes pools for pointers ([Pointer]), slices ([Slice]),
+// and maps ([Map]) with clearing/zeroing and capacity management.
 //
-// This package is extensively used by the golog package to pool frequently
-// allocated objects such as:
+// This package is used extensively by golog to pool frequently allocated objects:
 //
-// Core Objects:
+// Core objects:
 //   - Message instances (via mempool.Pointer[Message])
-//   - Writer slices (via mempool.Slice[Writer] with MinCap: 4)
-//   - TextWriter, JSONWriter, CallbackWriter instances
+//   - TextWriter, JSONWriter, and CallbackWriter instances
 //
-// Attribute Objects:
+// Attribute objects:
 //   - Attrib slices (via mempool.Slice[Attrib] with MinCap: 16)
 //   - All attribute types: String, Strings, Int, Ints, Float, Floats, etc.
-//   - Specialized types: UUID, UUIDs, JSON, Error, Errors
+//   - Specialized types: UUID, UUIDs, JSON, Error, Errors, Time, Times
 //
 // The golog package maintains global pools for all these types and provides
-// DrainAllMemPools() for testing and cleanup. This pooling strategy is
-// crucial for golog's zero-allocation logging performance.
+// golog.DrainAllMemPools() for testing and cleanup.
 //
-// Example usage in golog:
+// Example usage:
 //
-//	message := messagePool.GetOrNew()
-//	// ... use message ...
-//	messagePool.ClearAndPutBack(message)
+//	msg := messagePool.GetOrNew()
+//	// ... use msg ...
+//	messagePool.ZeroAndPutBack(msg)
 //
-//	writers := writersPool.GetOrMake(2, 4)
-//	// ... use writers slice ...
-//	writersPool.ClearAndPutBack(writers)
+//	attribs := attribsPool.GetOrMake(0, 16)
+//	// ... use attribs slice ...
+//	attribsPool.ClearAndPutBack(attribs)
 package mempool

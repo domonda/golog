@@ -15,7 +15,7 @@ growing indefinitely.
 		10*1024*1024,                            // Rotate at 10MB
 	)
 	if err != nil {
-		log.Fatal(err)
+		panic(err)
 	}
 	defer writer.Close()
 
@@ -300,7 +300,7 @@ func (rw *RotatingWriter) SetWriteCallback(callback WriteCallback) {
 }
 
 // Write writes the given bytes to the log file and implements io.Writer.
-// If writing would cause the file to exceed the rotation size threshold,
+// If writing would cause the file to reach or exceed the rotation size threshold,
 // the file is automatically rotated before writing.
 //
 // If rotating the file fails, msg is still written to the current log file,

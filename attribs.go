@@ -17,7 +17,7 @@ var (
 	_ Loggable = Attribs(nil)
 )
 
-// Attribs is a Attrib slice with methods to manage and log them.
+// Attribs is an Attrib slice with methods to manage and log them.
 // Usually only one Attrib with a given key is present in the slice,
 // but this is not enforced.
 // A slice is used instead of a map to preserve the order
@@ -90,7 +90,7 @@ func (a Attribs) Log(m *Message) {
 }
 
 // Get returns the first Attrib with the passed key
-// or nil if not Attrib was found.
+// or nil if no Attrib was found.
 func (a Attribs) Get(key string) Attrib {
 	for _, attrib := range a {
 		if attrib.Key() == key {

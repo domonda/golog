@@ -1,22 +1,26 @@
 # goslog
 
-Package goslog provides a bridge between Go's standard `log/slog` package and the [golog](https://github.com/domonda/golog) structured logging library.
+A `log/slog.Handler` adapter that routes Go's standard `log/slog` records into [golog](https://github.com/domonda/golog).
 
-## Overview
+Keep the standard `slog` API in your application or libraries while gaining golog's zero-allocation writers, colored terminal output, rotating log files, Sentry integration, and context attributes. The handler passes Go's official `testing/slogtest.TestHandler` compliance suite.
 
-This package implements a `slog.Handler` that routes log records from slog to golog, enabling applications to:
-- Use the standard library's slog API
-- Benefit from golog's flexible output formatting
-- Leverage golog's multiple writers
-- Take advantage of golog's performance optimizations
+## Contents
 
-The handler passes the official `slogtest.TestHandler` compliance suite, ensuring full compatibility with slog's expected behavior.
+- [Install](#install)
+- [Quick Start](#quick-start)
+- [Features](#features)
+- [Advanced Usage](#advanced-usage)
+- [Migrating from Pure `slog`](#migrating-from-pure-slog)
+- [Safety and Performance](#safety-and-performance)
+- [Testing](#testing)
 
-## Installation
+## Install
 
 ```bash
 go get github.com/domonda/golog/goslog
 ```
+
+Requires **Go 1.27 or later** (for Go 1.26 compatibility, use `go get github.com/domonda/golog/goslog@v1.4`).
 
 ## Quick Start
 
@@ -34,7 +38,6 @@ import (
 )
 
 func main() {
-    // Create a golog logger with JSON output
     gologLogger := golog.NewLogger(
         golog.NewConfig(
             &golog.DefaultLevels,
@@ -43,10 +46,7 @@ func main() {
         ),
     )
 
-    // Create a slog handler that uses the golog logger
     handler := goslog.Handler(gologLogger, goslog.ConvertDefaultLevels)
-
-    // Use it with slog
     logger := slog.New(handler)
 
     logger.Info("Application started", "version", "1.0.0")
@@ -54,7 +54,7 @@ func main() {
 }
 ```
 
-### With Multiple Output Formats
+### Multiple Output Formats (Console + Rotating File)
 
 ```go
 import (
@@ -67,82 +67,53 @@ import (
     "github.com/domonda/golog/logfile"
 )
 
-// Create rotating file writer
-fileWriter, _ := logfile.NewRotatingWriter(
-    "/var/log/app.log",
-    "",
-    0644,
-    10*1024*1024, // 10MB
-)
+fileWriter, err := logfile.NewRotatingWriter("/var/log/app.log", "", 0644, 10*1024*1024)
+if err != nil {
+    panic(err)
+}
 defer fileWriter.Close()
 
-// Create golog logger with multiple outputs
 gologLogger := golog.NewLogger(
     golog.NewConfig(
         &golog.DefaultLevels,
         golog.AllLevelsActive,
-        // Console: colored text
         golog.NewTextWriterConfig(os.Stdout, nil, log.NewStyledColorizer()),
-        // File: JSON with rotation
         golog.NewJSONWriterConfig(fileWriter, nil),
     ),
 )
 
-// Use with slog
-handler := goslog.Handler(gologLogger, goslog.ConvertDefaultLevels)
-logger := slog.New(handler)
-
-logger.Info("Logs to both console and file")
+logger := slog.New(goslog.Handler(gologLogger, goslog.ConvertDefaultLevels))
+logger.Info("Logs to both console and rotating file")
 ```
 
-### Set as Default Logger
+### Set as Default `slog` Logger
 
 ```go
-package main
+handler := goslog.Handler(gologLogger, goslog.ConvertDefaultLevels)
+slog.SetDefault(slog.New(handler))
 
-import (
-    "log/slog"
-
-    "github.com/domonda/golog"
-    "github.com/domonda/golog/goslog"
-)
-
-func main() {
-    // Create golog logger
-    gologLogger := golog.NewLogger(/* config */)
-
-    // Create slog handler
-    handler := goslog.Handler(gologLogger, goslog.ConvertDefaultLevels)
-
-    // Set as default slog logger
-    slog.SetDefault(slog.New(handler))
-
-    // Now all slog calls use golog
-    slog.Info("Using default logger")
-}
+// All package-level slog calls now route through golog
+slog.Info("Using default logger")
 ```
 
 ## Features
 
 ### Level Conversion
 
-The `ConvertDefaultLevels` function provides standard mapping between slog and golog levels:
+`ConvertDefaultLevels` maps `slog.Level` values to `golog.Level` values while preserving relative offsets for custom levels:
 
-| slog Level | golog Level |
-|------------|-------------|
-| `LevelDebug` and below | `DefaultLevels.Debug` and below |
-| `LevelInfo` | `DefaultLevels.Info` |
-| `LevelWarn` | `DefaultLevels.Warn` |
-| `LevelError` and above | `DefaultLevels.Error` and above |
+| `slog` Level           | `golog` Level                        |
+|------------------------|--------------------------------------|
+| `LevelDebug` and below | `DefaultLevels.Debug` (-10) and below |
+| `LevelInfo`            | `DefaultLevels.Info` (0)             |
+| `LevelWarn`            | `DefaultLevels.Warn` (10)            |
+| `LevelError` and above | `DefaultLevels.Error` (20) and above |
 
-The mapping preserves relative level differences, so custom slog levels map correctly to golog's level system.
+Levels outside golog's valid range (`golog.LevelMin` `-32` .. `golog.LevelMax` `31`) return `golog.LevelInvalid`.
 
-### Custom Level Conversion
-
-You can provide your own level conversion function:
+For custom mappings, pass your own `goslog.ConvertLevelFunc`:
 
 ```go
-// Custom converter that maps everything to golog INFO
 customConverter := func(level slog.Level) golog.Level {
     return golog.DefaultLevels.Info
 }
@@ -152,7 +123,7 @@ handler := goslog.Handler(gologLogger, customConverter)
 
 ### Structured Attributes
 
-All slog attribute types are fully supported:
+All `slog` attribute kinds are supported (`String`, `Int64`, `Uint64`, `Float64`, `Bool`, `Time`, `Duration`, `Group`, `LogValuer`, and `Any`):
 
 ```go
 logger.Info("User action",
@@ -167,7 +138,7 @@ logger.Info("User action",
 
 ### Attribute Groups
 
-Groups prefix their attribute keys with the group name:
+Groups prefix attribute keys with dot notation (`group.key`):
 
 ```go
 logger.Info("HTTP request",
@@ -183,47 +154,35 @@ logger.Info("HTTP request",
 )
 ```
 
-**JSON Output:**
+JSON output:
+
 ```json
 {"time":"2026-10-31 14:00:59.120","level":"INFO","message":"HTTP request","request.method":"GET","request.path":"/api/users","request.status":200,"client.ip":"192.168.1.1","client.user_agent":"Mozilla/5.0"}
 ```
 
-### Child Loggers with Attributes
+### Child Loggers (`With` and `WithGroup`)
 
-Use `WithAttrs` to create child loggers with common attributes:
+Use `slog.Logger.With` (backed by `Handler.WithAttrs`) for shared attributes, and `WithGroup` to prefix all subsequent keys:
 
 ```go
-// Base logger
 baseLogger := slog.New(handler)
 
-// Request-scoped logger with common attributes
+// Shared attributes on every message
 requestLogger := baseLogger.With(
     slog.String("request_id", "abc-123"),
     slog.String("user_id", "user-456"),
 )
-
-// All logs from requestLogger include request_id and user_id
 requestLogger.Info("Processing request")
-requestLogger.Error("Validation failed")
-```
 
-### Child Loggers with Groups
-
-Use `WithGroup` to create loggers that prefix all attributes:
-
-```go
-baseLogger := slog.New(handler)
-
-// All attribute keys get the "service." prefix
+// Group prefix on every message
 serviceLogger := baseLogger.WithGroup("service")
-
 serviceLogger.Info("Starting", "name", "api", "version", "2.0")
-// Output: {"time":"...","level":"INFO","message":"Starting","service.name":"api","service.version":"2.0"}
+// {"time":"...","level":"INFO","message":"Starting","service.name":"api","service.version":"2.0"}
 ```
 
-### Lazy Evaluation with LogValuer
+### Lazy Evaluation with `slog.LogValuer`
 
-Expensive computations can be deferred:
+Types implementing `slog.LogValuer` are resolved only when the log level is active:
 
 ```go
 type User struct {
@@ -238,104 +197,52 @@ func (u User) LogValue() slog.Value {
     )
 }
 
-user := User{ID: 42, Name: "John"}
-logger.Info("User logged in", "user", user) // LogValue only called if level is active
+logger.Info("User logged in", "user", User{ID: 42, Name: "John"})
 ```
 
 ## Advanced Usage
 
-### Multiple Handlers
-
-Combine handlers for different purposes:
+### Per-Writer Level Filtering
 
 ```go
-// Development handler: pretty text to console
-devHandler := goslog.Handler(
-    golog.NewLogger(
-        golog.NewConfig(
-            &golog.DefaultLevels,
-            golog.AllLevelsActive,
-            golog.NewTextWriterConfig(os.Stdout, nil, log.NewStyledColorizer()), // github.com/domonda/golog/log
-        ),
-    ),
-    goslog.ConvertDefaultLevels,
-)
-
-// Production handler: JSON to file
-prodHandler := goslog.Handler(
-    golog.NewLogger(
-        golog.NewConfig(
-            &golog.DefaultLevels,
-            golog.AllLevelsActive,
-            golog.NewJSONWriterConfig(logFile, nil),
-        ),
-    ),
-    goslog.ConvertDefaultLevels,
-)
-
-// Choose based on environment
-var handler slog.Handler
-if os.Getenv("ENV") == "production" {
-    handler = prodHandler
-} else {
-    handler = devHandler
-}
-
-logger := slog.New(handler)
-```
-
-### Filtering by Level
-
-Use golog's level filtering to control output:
-
-```go
-// Only log WARN and above to file
 gologLogger := golog.NewLogger(
     golog.NewConfig(
         &golog.DefaultLevels,
         golog.AllLevelsActive,
-        // Console: all levels
         golog.NewTextWriterConfig(os.Stdout, nil, nil),
-        // File: warnings and errors only
-        golog.NewJSONWriterConfig(
-            fileWriter,
-            nil,
-            golog.DefaultLevels.Warn.FilterOutBelow(),
-        ),
+        golog.NewJSONWriterConfig(fileWriter, nil, golog.DefaultLevels.Warn.FilterOutBelow()),
     ),
 )
 
-handler := goslog.Handler(gologLogger, goslog.ConvertDefaultLevels)
-logger := slog.New(handler)
-
-logger.Info("This goes to console only")
-logger.Warn("This goes to both console and file")
+logger := slog.New(goslog.Handler(gologLogger, goslog.ConvertDefaultLevels))
+logger.Info("Console only")
+logger.Warn("Both console and file")
 ```
 
 ### Context Integration
 
-Use slog's context-aware methods:
+`goslog` passes the `context.Context` from `slog`'s `*Context` methods straight through to golog, so golog context attributes (`golog.ContextWithAttribs`), context level deciders (`golog.ContextWithLevelDecider`), and `logsentry.WithContextHub()` work seamlessly:
 
 ```go
-import "context"
-
-ctx := context.Background()
+ctx := golog.ContextWithOwnedAttribs(context.Background(),
+    golog.NewString("request_id", "req-123"),
+)
 
 logger.InfoContext(ctx, "Operation started", "operation", "backup")
 logger.ErrorContext(ctx, "Operation failed", "error", err)
 ```
 
-## Migration from slog
+## Migrating from Pure `slog`
 
-If you're already using slog, migrating to use golog is straightforward:
+Before:
 
-### Before (pure slog)
 ```go
 logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 logger.Info("Hello, World!")
 ```
 
-### After (slog → golog)
+After:
+
 ```go
 gologLogger := golog.NewLogger(
     golog.NewConfig(
@@ -348,46 +255,30 @@ logger := slog.New(goslog.Handler(gologLogger, goslog.ConvertDefaultLevels))
 logger.Info("Hello, World!")
 ```
 
-All your existing slog calls work without modification!
+All existing `slog` call sites keep working without changes.
 
-## Benefits Over Pure slog
+## Safety and Performance
 
-1. **Multiple Output Formats**: Log to console, files, and custom writers simultaneously
-2. **Rotating Log Files**: Built-in support for automatic log rotation
-3. **Colorized Output**: Beautiful colored console output for development
-4. **Performance**: golog's zero-allocation design and memory pooling
-5. **Flexible Configuration**: Advanced filtering, formatting, and writer options
-6. **Familiar API**: Keep using slog's standard API
+- **Panic- and cycle-safe `LogValuer`**: `slog.LogValuer` values are resolved with `slog.Value.Resolve`, which recovers panics in `LogValue`. Nested groups are capped at 64 levels deep and records at 10,000 attributes (excess nesting or attributes are logged as errors instead of overflowing the stack or hanging).
+- **Safe concurrent derivation**: sibling handlers created with `WithAttrs` do not share slice backing arrays and are safe for concurrent use. Per the standard `slog.Handler` contract, `WithAttrs` takes ownership of the caller-supplied `attrs` slice (and may prefix keys in place when a group is active), so callers must not reuse or mutate a slice after passing it to `WithAttrs`.
+- **Minimal adapter overhead**: level conversion is simple arithmetic and attribute writes delegate directly to golog's `Message` API. For maximum throughput on hot paths, call golog directly instead of going through `slog`.
 
-## Compatibility
+Run the `goslog` benchmarks from the repository root:
 
-- ✅ Passes `slogtest.TestHandler` compliance suite
-- ✅ Supports all slog attribute types
-- ✅ Full support for groups and child loggers
-- ✅ Compatible with slog.LogValuer interface
-- ✅ Works with context-aware logging methods
-
-## Performance Considerations
-
-The handler introduces minimal overhead by:
-- Converting slog levels to golog levels (simple arithmetic)
-- Routing attribute writes through golog's Message API
-- Handling group prefixes with dot notation
-
-For maximum performance in high-throughput scenarios, consider using golog directly instead of through the slog adapter.
+```bash
+go test ./goslog -bench=. -benchmem
+```
 
 ## Testing
 
-The handler is tested with Go's official slog test suite:
+The handler is verified against Go's official `testing/slogtest.TestHandler` suite in `handler_test.go` (using the internal `recorder` writer in `recorder.go`):
 
 ```go
-import "testing/slogtest"
-
 func TestHandler(t *testing.T) {
     var rec recorder
     config := golog.NewConfig(&golog.DefaultLevels, golog.AllLevelsActive, &rec)
 
-    handler := goslog.Handler(golog.NewLogger(config), goslog.ConvertDefaultLevels)
+    handler := Handler(golog.NewLogger(config), ConvertDefaultLevels)
 
     err := slogtest.TestHandler(handler, func() []map[string]any {
         return rec.Result
@@ -400,10 +291,11 @@ func TestHandler(t *testing.T) {
 
 ## See Also
 
-- [golog documentation](https://pkg.go.dev/github.com/domonda/golog)
-- [Main golog README](https://github.com/domonda/golog)
-- [Go slog documentation](https://pkg.go.dev/log/slog)
-- [logfile package](../logfile) - Rotating log file support
+- [golog pkg.go.dev documentation](https://pkg.go.dev/github.com/domonda/golog)
+- [Main golog README](../README.md)
+- [Go `log/slog` documentation](https://pkg.go.dev/log/slog)
+- [`logfile` subpackage](../logfile/README.md) — Rotating log files
+- [`logsentry` module](../logsentry/README.md) — Sentry integration
 
 ## License
 

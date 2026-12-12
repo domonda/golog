@@ -137,7 +137,8 @@ func (t *Timestamp) UnmarshalJSON(data []byte) error {
 }
 
 // Scan implements [sql.Scanner] for database reads. It accepts nil (SQL NULL),
-// [time.Time], string, or []byte. String and byte slices are parsed with [ParseTimestamp].
+// [time.Time], int64 (Unix epoch seconds), string, or []byte. String and byte
+// slices are parsed with [ParseTimestamp].
 func (t *Timestamp) Scan(value any) error {
 	switch v := value.(type) {
 	case nil:
@@ -173,7 +174,7 @@ func (t *Timestamp) Scan(value any) error {
 	}
 }
 
-// Value implements the driver database/sql/driver.Valuer interface.
+// Value implements the [database/sql/driver.Valuer] interface.
 func (t Timestamp) Value() (driver.Value, error) {
 	if t.IsNull() {
 		return nil, nil

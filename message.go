@@ -400,7 +400,7 @@ func (m *Message) CallStack(key string) *Message {
 	return m.CallStackSkip(key, 1)
 }
 
-// CallStack logs the current call stack
+// CallStackSkip logs the current call stack
 // as an error value with the passed key,
 // with skip number of top frames omitted.
 func (m *Message) CallStackSkip(key string, skip int) *Message {
@@ -967,9 +967,10 @@ func writeMarshalledText(w Writer, m encoding.TextMarshaler) {
 // Unknown modifier tokens are ignored silently, matching encoding/json's
 // forward-compat posture.
 //
-// Breaking change vs. earlier versions: the bare form `log:",redact"`
-// no longer triggers redaction — under the new unified parser it would
-// name the field "redact" in the log. Migrate to `golog:",redact"`.
+// Breaking change vs. earlier versions: the bare form `log:"redact"`
+// no longer triggers redaction — under the unified parser it names the
+// field "redact" in the log. Put the modifier after a comma instead:
+// `log:",redact"` or `golog:",redact"`.
 func (m *Message) StructFields(strct any) *Message {
 	if m == nil || strct == nil {
 		return m
@@ -990,7 +991,7 @@ func (m *Message) StructFields(strct any) *Message {
 // Passing the empty string as keyTag is a wildcard: every exported field is
 // logged under its Go field name, regardless of whether it carries any
 // struct tag. This restores the pre-tag-driven "log every exported field"
-// behavior for callers that want it — `TaggedStructFields(s, "")`.
+// behavior for callers that want it: TaggedStructFields(s, "").
 func (m *Message) TaggedStructFields(strct any, keyTag string) *Message {
 	if m == nil || strct == nil {
 		return m
@@ -1704,7 +1705,8 @@ func (m *Message) TimePtr(key string, val *time.Time) *Message {
 	return m.Time(key, *val)
 }
 
-// Times logs a slice of time.Time formatted using the configured TimeFormat.
+// Times logs a slice of time.Time formatted using the configured TimeFormat,
+// or logs nil if vals is empty.
 func (m *Message) Times(key string, vals []time.Time) *Message {
 	if m == nil || m.hasKey(key) {
 		return m
@@ -1727,21 +1729,21 @@ func (m *Message) Times(key string, vals []time.Time) *Message {
 }
 
 // Duration logs the passed duration as string
-// using the time.Duration.String method
+// using the time.Duration.String method,
 // representing the duration in the form "72h3m0.5s".
 // Leading zero units are omitted. As a special case, durations less than one
-// second format use a smaller unit (milli-, micro-, or nanoseconds) to ensure
-// that the leading digit is non-zero. The zero duration formats as 0s.
+// second use a smaller unit (milli-, micro-, or nanoseconds) to ensure
+// that the leading digit is non-zero. The zero duration formats as "0s".
 func (m *Message) Duration(key string, val time.Duration) *Message {
 	return m.Str(key, val.String())
 }
 
 // DurationPtr logs the passed non-nil duration as string
-// using the time.Duration.String method
+// using the time.Duration.String method,
 // representing the duration in the form "72h3m0.5s".
 // Leading zero units are omitted. As a special case, durations less than one
-// second format use a smaller unit (milli-, micro-, or nanoseconds) to ensure
-// that the leading digit is non-zero. The zero duration formats as 0s.
+// second use a smaller unit (milli-, micro-, or nanoseconds) to ensure
+// that the leading digit is non-zero. The zero duration formats as "0s".
 // A nil duration is logged as nil.
 func (m *Message) DurationPtr(key string, val *time.Duration) *Message {
 	if val == nil {
@@ -1765,7 +1767,7 @@ func (m *Message) Micros(key string, val time.Duration) *Message {
 	return m.Int64(key, val.Microseconds())
 }
 
-// MicrosSince logs the elapsed time since t as millisecond integer.
+// MicrosSince logs the elapsed time since t as a microsecond integer.
 func (m *Message) MicrosSince(key string, t time.Time) *Message {
 	return m.Int64(key, time.Since(t).Microseconds())
 }
@@ -2132,8 +2134,7 @@ func (m *Message) StrBytesMax(key string, val []byte, maxNumRunes int) *Message 
 // If no onlyHeaders are passed, then all headers
 // not in the package level FilterHTTPHeaders map will be logged.
 //
-// To disable header logging, pass an impossible header name
-// like an empty string as onlyHeaders.
+// To disable header logging, pass [HTTPNoHeaders] as onlyHeaders.
 func (m *Message) Request(request *http.Request, onlyHeaders ...string) *Message {
 	if m == nil || request == nil {
 		return m

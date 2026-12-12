@@ -11,19 +11,45 @@ Zero-allocation structured logging for Go. The same logger writes colored text i
 
 In production at [domonda](https://www.domonda.com) since 2023.
 
+## Contents
+
+- [Install](#install)
+- [Quick Start](#quick-start)
+- [Features](#features)
+- [Performance](#performance)
+- [Configuring a Logger](#configuring-a-logger)
+- [Log Levels](#log-levels)
+- [Sub-loggers and Context](#sub-loggers-and-context)
+- [Multiple Writers and Filtering](#multiple-writers-and-filtering)
+- [Terminal Detection](#terminal-detection)
+- [Ready-to-Use Logger (`log` subpackage)](#ready-to-use-logger-log-subpackage)
+- [Rotating Log Files](#rotating-log-files)
+- [Standard Library Integration (`slog`)](#standard-library-integration-slog)
+- [Sentry](#sentry)
+- [HTTP Middleware](#http-middleware)
+- [Advanced Features](#advanced-features)
+- [Thread Safety](#thread-safety)
+- [Comparison with zerolog and zap](#comparison-with-zerolog-and-zap)
+- [API Reference](#api-reference)
+
 ## Install
 
 ```bash
 go get github.com/domonda/golog
 ```
 
-Requires Go 1.27 or later, the first Go release with generic methods, which v1.5 uses. The v1.4 release line keeps Go 1.26 compatibility:
+Requires **Go 1.27 or later** (the first Go release with generic methods, used since v1.5). For Go 1.26 compatibility, use the v1.4 release line:
 
 ```bash
 go get github.com/domonda/golog@v1.4
 ```
 
-The same goes for the `goslog` and `logsentry` modules below: append `@v1.4`.
+Optional integrations live in separate modules so the core module stays dependency-light (append `@v1.4` for Go 1.26):
+
+```bash
+go get github.com/domonda/golog/goslog     # log/slog backend
+go get github.com/domonda/golog/logsentry  # Sentry writer
+```
 
 ## Quick Start
 
@@ -42,46 +68,39 @@ func main() {
 }
 ```
 
-In a terminal the output is colored text:
+In a terminal, output is colored text:
 
 ```text
 2026-10-31 13:24:01.270 |INFO | Server started port=8080
 2026-10-31 13:24:01.270 |ERROR| Payment failed order="A-1001" error=`card declined`
 ```
 
-Piped to a file or a log collector, the same program writes JSON:
+Piped to a file or log collector, the same program writes JSON:
 
 ```json
 {"time":"2026-10-31 13:24:01.270","level":"INFO","message":"Server started","port":8080}
 {"time":"2026-10-31 13:24:01.270","level":"ERROR","message":"Payment failed","order":"A-1001","error":"card declined"}
 ```
 
-Set the `LOG_LEVEL` environment variable to `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR` or `FATAL` to choose the lowest level that gets logged. The default is `DEBUG`.
+Set the `LOG_LEVEL` environment variable to `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, or `FATAL` to choose the minimum level that gets logged (defaults to `DEBUG`).
 
 ## Features
 
-- **Logs without allocating** — 0 allocations per message for JSON and uncolored text output, including errors and `time.Time` fields. See [Performance](#performance).
-- **No type casts for your own types** — `Str`, `Int`, `UUIDs` and the other typed methods are generic (v1.5, Go 1.27): pass a `type OrderID string` without `string(…)`, or a `[]uuid.UUID` without copying it into a `[][16]byte` first. Still 0 allocations. See [Named Types](#named-types).
-- **Picks the output format** — the `log` package writes colored text to a terminal and JSON when output is piped, with no setup.
-- **Writes to several places at once** — for example colored text on stdout plus warnings and errors as JSON in a size-rotated file, each writer with its own format and level filter.
-- **Reports errors to Sentry** — the `logsentry` module turns errors logged with `Err` into Sentry exceptions, keeping the stack trace the error carries.
-- **Carries request context** — attributes stored in a `context.Context` appear on every message logged with it. The HTTP middleware puts a request ID there, taken from `X-Request-ID` or generated.
-- **Protects inherited keys** — a message can't duplicate or override a key its logger, sub-logger or context already set, such as `service` or `requestID`.
-- **Logs structs by their tags** — reuses your `json` tags (or `golog` and `log` tags) with `omitempty`-style modifiers, and prints `***REDACTED***` for fields tagged `redact`.
-- **Backs `log/slog`** — the `goslog` module turns a golog logger into a `slog.Handler` that passes the standard library's `slogtest` suite.
-- **Ignores a nil logger** — `Info`, `Error` and the other level methods on a nil `*Logger` return a message that logs nothing, instead of panicking.
-- **Never panics or hangs on a logged value** — a panic in a method golog calls on a value, like `Error`, `String`, `Log` or `MarshalJSON`, is logged as error string, and a value that references itself, like a `[]any` that contains itself or Loggables that log each other, is logged with a cycle error instead of recursing forever, and a value that would take exponential time to write is logged as error.
-
-`goslog` and `logsentry` are separate modules, so the core module doesn't pull in the Sentry SDK:
-
-```bash
-go get github.com/domonda/golog/goslog
-go get github.com/domonda/golog/logsentry
-```
+- **Zero heap allocations** — 0 allocs/op for JSON and uncolored text output, including errors, `time.Time` fields, sub-loggers, context attributes, and multiple writers. See [Performance](#performance).
+- **Generic typed fields (v1.5, Go 1.27)** — pass named types like `type OrderID string` or `[]uuid.UUID` directly to `Str`, `Int`, `UUIDs`, etc. without casts or slice copies, still with 0 allocations. See [Named Types](#named-types).
+- **Automatic output format** — the `log` package writes colored text to a terminal and JSON when output is piped, with zero setup.
+- **Multiple simultaneous writers** — e.g. colored text on stdout plus warnings and errors as JSON in a size-rotated file, each with its own format and level filter.
+- **Sentry integration** — the `logsentry` module promotes errors logged with `Err` to Sentry exceptions while preserving their origin stack trace.
+- **Request context propagation** — attributes stored in a `context.Context` are attached to every message logged with it. The HTTP middleware automatically propagates or generates a UUID request ID.
+- **Protected inherited keys** — messages cannot duplicate or override keys already set by a logger, sub-logger, or context (such as `service` or `requestID`).
+- **Tag-driven struct logging** — reuses `json` tags (or `golog` / `log` tags) with `omitempty`, `omitzero`, `omitnull`, and `redact` (`***REDACTED***`).
+- **`log/slog` backend** — the `goslog` module wraps any golog logger as a `slog.Handler` that passes the standard library's `slogtest` suite.
+- **Nil-safe logger** — calling level methods or `With` on a nil `*Logger` returns a nil `*Message` that safely logs nothing.
+- **Panic- and cycle-safe values** — panics inside methods golog invokes (`Error`, `String`, `Log`, `MarshalJSON`, `MarshalText`) are recovered and logged as error strings. Self-referential values (like a `[]any` containing itself or mutually recursive `Loggable`s) and exponentially nested structures are logged as errors instead of crashing or hanging.
 
 ## Performance
 
-**No heap allocation per message, in JSON and in text. Faster than zap and slog in 6 of 7 benchmarks; zerolog is faster at JSON.**
+**Zero heap allocations per message in both JSON and text. Faster than zap and slog in 6 of 7 benchmarks; zerolog is faster at JSON.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="benchmarks/charts/speed-dark.svg">
@@ -93,32 +112,32 @@ go get github.com/domonda/golog/logsentry
   <img src="benchmarks/charts/allocs-light.svg" alt="Heap allocations per log message. golog: 0 in all 7 scenarios. zerolog: 0, except 42 for text. zap: 0 to 4. slog: 0 to 8. logrus: 6 to 54.">
 </picture>
 
-Messages, attributes and writers come from object pools, so a message allocates nothing, with errors, `time.Time` fields and the attributes of a sub-logger included. Only colored terminal output allocates, a few strings for the color codes.
+Messages, attributes, and writers are reused from object pools, so logging allocates nothing — even with errors, `time.Time` fields, and sub-logger attributes. Only colored terminal output allocates (a few strings for ANSI color codes).
 
-- **zap and slog**: golog is faster in 6 of 7 scenarios against each. zap is faster with a sub-logger (250 vs 255 ns), slog when the level is disabled (25 vs 30 ns, with 3 allocations).
-- **zerolog**: about 2.3× faster at JSON (95 vs 216 ns with 4 fields), and about 6× slower at text (1390 vs 237 ns, with 42 allocations).
+- **vs. zap and slog**: golog is faster in 6 of 7 scenarios against each. zap is slightly faster with a sub-logger (250 vs. 255 ns), and slog is faster when the level is disabled (25 vs. 30 ns, with 3 allocations).
+- **vs. zerolog**: zerolog is about 2.3× faster at JSON (95 vs. 216 ns with 4 fields), and about 6× slower at text (1390 vs. 237 ns, with 42 allocations).
 
-The charts measure one writer, as the other libraries are configured. golog does more per message without allocating, measured with the same 4 fields:
+The charts above measure a single writer to match the other libraries. golog also supports multiple writers and context attributes with zero allocations (measured with the same 4 fields):
 
-| golog, 4 fields                                            | per message      |
-|------------------------------------------------------------|------------------|
-| One JSON writer                                            | 209 ns, 0 allocs |
-| JSON and uncolored text writer in the same call            | 430 ns, 0 allocs |
-| Plus 2 attributes from the `context.Context`               | 260 ns, 0 allocs |
-| Sub-logger attribute, 2 context attributes and both writers | 631 ns, 0 allocs |
+| golog, 4 fields                                             | per message      |
+|-------------------------------------------------------------|------------------|
+| One JSON writer                                             | 209 ns, 0 allocs |
+| JSON and uncolored text writer in the same call             | 430 ns, 0 allocs |
+| Plus 2 attributes from `context.Context`                    | 260 ns, 0 allocs |
+| Sub-logger attribute, 2 context attributes, and both writers | 631 ns, 0 allocs |
 
-The comparative benchmarks live in their own module, so zerolog, zap and logrus never become dependencies of golog. Run them from a clone of this repository:
+Comparative benchmarks live in the separate `benchmarks/` module so zerolog, zap, and logrus never become dependencies of golog. Run them from a clone of this repository:
 
 ```bash
 go test ./benchmarks -bench=. -benchmem -benchtime=2s   # golog vs zerolog, zap, slog, logrus
 go test ./goslog -bench=. -benchmem                     # golog as slog.Handler
 ```
 
-All scenarios, the raw results and how to redraw the charts: [benchmarks/README.md](benchmarks/README.md).
+See [benchmarks/README.md](benchmarks/README.md) for all scenarios, raw results, and instructions to regenerate the charts.
 
 ## Configuring a Logger
 
-The `log` package covers the common case. Build your own logger with `golog.NewConfig` when you need other writers, formats or levels.
+The [`log`](#ready-to-use-logger-log-subpackage) subpackage covers the common case. Use `golog.NewConfig` when you need custom writers, formats, or levels.
 
 ### Text Output
 
@@ -139,10 +158,10 @@ func main() {
         golog.NewTextWriterConfig(os.Stdout, nil, nil),
     )
 
-    log := golog.NewLogger(config)
+    logger := golog.NewLogger(config)
 
-    log.Info("Hello, World!").Log()
-    log.Error("Something went wrong").Err(errors.New("example error")).Log()
+    logger.Info("Hello, World!").Log()
+    logger.Error("Something went wrong").Err(errors.New("example error")).Log()
 }
 ```
 
@@ -155,18 +174,19 @@ config := golog.NewConfig(
     golog.NewJSONWriterConfig(os.Stdout, nil),
 )
 
-log := golog.NewLogger(config)
+logger := golog.NewLogger(config)
 
 start := time.Now()
 // ... perform login ...
-log.Info("User login").
+logger.Info("User login").
     Str("username", "john_doe").
     Str("ip", "192.168.1.1").
     Duration("login_time", time.Since(start)).
     Log()
 ```
 
-Output (matches `NewDefaultFormat`: `"time"` key, `"2006-01-02 15:04:05.000"` layout):
+Output (using `NewDefaultFormat`: `"time"` key, `"2006-01-02 15:04:05.000"` layout):
+
 ```json
 {"time":"2024-01-15 10:30:45.000","level":"INFO","message":"User login","username":"john_doe","ip":"192.168.1.1","login_time":"150ms"}
 ```
@@ -174,10 +194,10 @@ Output (matches `NewDefaultFormat`: `"time"` key, `"2006-01-02 15:04:05.000"` la
 ### Typed Fields
 
 ```go
-requestID := golog.UUIDv4()           // [16]byte UUID
+requestID := golog.UUIDv4()            // [16]byte UUID
 jsonBytes := []byte(`{"key":"value"}`) // Raw JSON
 
-log.Info("Processing request").
+logger.Info("Processing request").
     Str("method", "POST").
     Str("path", "/api/users").
     Int("user_id", 12345).
@@ -190,13 +210,30 @@ log.Info("Processing request").
     Log()
 ```
 
-Bytes have one meaning everywhere: a string if they are valid UTF-8, else encoded with `golog.BinaryEncoder`, as `StrBytes` logs them. That includes bytes passed to `Any` or logged as struct fields. A byte slice type with a format of its own, like `net.IP` or `net.HardwareAddr`, is logged as one value with that format instead of as bytes: as error or `Loggable`, else with its `MarshalJSON`, `MarshalText` or `String` method. Three methods exist for other purposes: `Bytes` always logs binary data encoded with `golog.BinaryEncoder`, `JSON` logs JSON, and `Uint8s` logs a `[]uint8` (the same Go type as `[]byte`) as numbers. `golog.BinaryEncoder` defaults to unpadded URL-safe base64; set it at program start for another encoding, for example `golog.BinaryEncoder = hex.EncodeToString`. Only a struct or map passed as a whole to `Any` is encoded by `encoding/json`, which writes its bytes as standard base64 with padding; `StructFields` logs struct fields with golog's rules.
+### Bytes and `Any`
 
-`Any` logs other values like the matching typed method: a `time.Time` like `Time`, formatted with the writer's `TimeFormat` and `Location` and `null` for the zero time, and a `json.RawMessage` like `JSON`. The elements of a `[]any` keep their own types, so `Any("vals", []any{1, "two", true, nil})` logs `[1,"two",true,null]`. A value that implements `error` is logged as its error string, also as an element of a slice, so `Any("errs", []error{errors.New("a"), nil})` logs `["a",null]`. Like `encoding/json`, a value with a `MarshalJSON` or `MarshalText` method is logged with it, also with pointer receiver for a struct passed as pointer, so a type can redact a secret. A `[16]byte` is logged as UUID, and so is a named `[16]byte` type that holds a UUID, like `uuid.UUID` of `github.com/google/uuid`, unless it has such a method that formats it differently.
+Byte slices follow one consistent rule across golog (`StrBytes`, `Any`, and `StructFields`): valid UTF-8 is logged as a string, and invalid UTF-8 is encoded with `golog.BinaryEncoder` (which defaults to unpadded URL-safe base64; set it at program startup if you prefer another encoding, e.g. `golog.BinaryEncoder = hex.EncodeToString`).
+
+Dedicated methods and special cases for bytes:
+
+- **Self-formatting byte slice types** (such as `net.IP` or `net.HardwareAddr`) are logged as a single formatted value instead of raw bytes: as `error` or `Loggable`, else via `MarshalJSON`, `MarshalText`, or `String`.
+- **`Bytes`** always encodes with `golog.BinaryEncoder`, even when the bytes are valid UTF-8.
+- **`JSON`** logs compacted raw JSON.
+- **`Uint8s`** logs a `[]uint8` (the same Go type as `[]byte`) as a slice of numbers.
+- **Whole structs and maps in `Any`** are encoded by `encoding/json`, which writes byte fields as standard padded base64. Use `StructFields` to log struct fields with golog's rules.
+
+`Any` logs other types consistently with their matching typed methods:
+
+- **`time.Time`**: formatted with the writer's `Format.TimeFormat` and `Format.Location`, and `null` for the zero time (like `Time`).
+- **`json.RawMessage`**: logged as compacted JSON (like `JSON`).
+- **`[]any`**: each element keeps its own type, so `Any("vals", []any{1, "two", true, nil})` logs `[1,"two",true,null]`.
+- **`error`**: logged as its error string, including inside slices (`Any("errs", []error{errors.New("a"), nil})` logs `["a",null]`).
+- **`MarshalJSON` / `MarshalText`**: invoked like `encoding/json` (including pointer receivers for addressable values), so types can redact secrets.
+- **`[16]byte`**: logged as a UUID, as is a named `[16]byte` UUID type like `github.com/google/uuid.UUID` unless its marshaler formats it differently.
 
 ### Types That Log Themselves
 
-A type implements `golog.Loggable` with a `Log(*golog.Message)` method that logs its fields. Use it to decide which fields of a type belong in the log, for example to leave out personal data:
+Implement `golog.Loggable` with a `Log(*golog.Message)` method to decide which fields of a type belong in logs (for example, to omit personal data):
 
 ```go
 type User struct {
@@ -205,101 +242,88 @@ type User struct {
     Email string
 }
 
-// Log implements golog.Loggable without the email address
+// Log implements golog.Loggable without the email address.
 func (u User) Log(m *golog.Message) {
     m.Int("id", u.ID).Str("name", u.Name)
 }
 ```
 
-`Loggable` logs the fields as fields of the message. `Any` logs them as a JSON object under a key, also for the elements of a slice:
+`Loggable` adds the fields directly to the message, while `Any` writes them as a JSON object under a key (including elements of slices and arrays, and behind multiple pointers):
 
 ```go
-log.Info("Signed in").Loggable(user).Log()
+logger.Info("Signed in").Loggable(user).Log()
 // {"time":"…","level":"INFO","message":"Signed in","id":7,"name":"Alice"}
 
-log.Info("Signed in").Any("user", user).Log()
+logger.Info("Signed in").Any("user", user).Log()
 // {"time":"…","level":"INFO","message":"Signed in","user":{"id":7,"name":"Alice"}}
 
-log.Info("Team").Any("members", []User{alice, bob}).Log()
+logger.Info("Team").Any("members", []User{alice, bob}).Log()
 // {"time":"…","level":"INFO","message":"Team","members":[{"id":7,"name":"Alice"},{"id":8,"name":"Bob"}]}
 ```
 
-`Any` logs as `null` a nil pointer to a `Loggable`, a `Loggable` whose `IsNull() bool` method returns true and a nil `golog.LoggableFunc`, also behind several pointers, and `Loggable` logs nothing for them. `golog.LoggableFunc` turns a `func(*golog.Message)` into a `Loggable`, and `golog.Attribs` is a `Loggable` as well.
-
-Declare `Log` with a value receiver as above. A `Log` method declared on `*User` is only called for a `*User`: `Any` encodes a `User` value with `encoding/json` instead, which logs all exported fields, `Email` included.
+- **Null values**: a nil pointer to a `Loggable`, a nil `golog.LoggableFunc`, or a `Loggable` whose `IsNull() bool` returns `true` (even behind multiple pointers) is logged as `null` by `Any` and omitted by `Loggable`.
+- **Adapters**: `golog.LoggableFunc` turns a `func(*golog.Message)` into a `Loggable`, and `golog.Attribs` implements `Loggable`.
+- **Value vs. pointer receiver**: declare `Log` with a value receiver as above. A `Log` method on `*User` is only called for `*User`; `Any` encodes a non-pointer `User` with `encoding/json`, which logs all exported fields (`Email` included).
+- **Inside structs and maps**: a `Loggable` stored as a field of a struct or value of a map passed wholesale to `Any` is encoded by `encoding/json` without calling `Log` (so it is not redacted).
 
 ### Named Types
 
-Since v1.5, `Str`, `Int`, `Uint`, `Float` and `Bool`, with their `Ptr` and slice variants,
-plus `StrMax`, `UUIDPtr` and `UUIDs`, are generic. Values of named types need no
-conversion:
+Since v1.5, `Str`, `Int`, `Uint`, `Float`, and `Bool` (along with their `Ptr` and slice variants), plus `StrMax`, `UUIDPtr`, and `UUIDs`, are generic. Named types need no conversion:
 
 ```go
 type OrderID string
 type Status uint8
 
-log.Info("Order shipped").
-    Str("order_id", order.ID).           // OrderID
-    Uint("status", order.Status).        // Status
+logger.Info("Order shipped").
+    Str("order_id", order.ID).         // OrderID
+    Uint("status", order.Status).      // Status
     Strs("tags", []OrderID{"a", "b"}).
     Log()
 ```
 
-- The `Ptr` and slice variants can't infer the type from a literal `nil`.
-  Use `Nil(key)` instead of `IntPtr(key, nil)`, or pass a typed nil like
-  `[]string(nil)`.
-- The method you call decides how a value is logged: `Int` logs an integer,
-  `Str` logs a string. The typed methods write the underlying value of a
-  named type and never call its `Log`, `String`, `MarshalText` or
-  `MarshalJSON` method. `Int("timeout", time.Second)` logs `1000000000`
-  and `Uint("mode", os.ModePerm)` logs `511`. To log a value in the format
-  of its type, call the method for that format:
-  - `Duration` for a `time.Duration`, to log `"1s"`
-  - `Stringer` for the result of a `String` method, for example
-    `Stringer("mode", os.ModePerm)` logs `"-rwxrwxrwx"`
-  - `Loggable` for the fields that a `Log` method logs, or `Any`, which logs
-    them as a JSON object under the key
-  - `Any` for a string type with a `MarshalJSON` or `MarshalText` method
+Keep two rules in mind:
 
-  So a password type that redacts itself in `Log` is logged in plain text
-  when you pass it to `Str`:
+- **Untyped `nil`**: the generic `Ptr` and slice variants cannot infer the type parameter from a literal `nil`. Call `Nil(key)` instead of `IntPtr(key, nil)`, or pass a typed nil such as `(*int)(nil)` or `[]string(nil)`.
+- **Underlying value vs. custom formatting**: the method you call decides how a value is logged. Generic typed methods write the underlying primitive value and never call `Log`, `String`, `MarshalText`, or `MarshalJSON`. For example, `Int("timeout", time.Second)` logs `1000000000` and `Uint("mode", os.ModePerm)` logs `511`. Use the method that matches the representation you want:
+  - `Duration` for `time.Duration` (logs `"1s"`)
+  - `Stringer` for `fmt.Stringer` (e.g. `Stringer("mode", os.ModePerm)` logs `"-rwxrwxrwx"`)
+  - `Loggable` or `Any` for `Loggable` types
+  - `Any` for types with `MarshalJSON` or `MarshalText` methods
+
+In particular, a password type that redacts itself in `Log` is logged in plain text if passed to `Str`:
 
 ```go
 type Password string
 
 func (Password) Log(m *golog.Message) { m.Str("password", "***") }
 
-log.Info("Login").Str("pw", user.Password).Log()  // pw="secret"
-log.Info("Login").Loggable(user.Password).Log()   // password="***"
-log.Info("Login").Any("pw", user.Password).Log()  // pw={"password":"***"}
+logger.Info("Login").Str("pw", user.Password).Log()  // pw="secret"
+logger.Info("Login").Loggable(user.Password).Log()   // password="***"
+logger.Info("Login").Any("pw", user.Password).Log()  // pw={"password":"***"}
 ```
-
-`Any` calls `Log` for a `Loggable` value, a pointer to one, and the
-elements of a slice or array, also of nested slices. A nil `Loggable`, or
-one whose `IsNull` method returns true, is logged as `null`, also as slice
-element. A `Loggable` in a struct field or a map value is encoded by
-`encoding/json` without calling `Log`, so it is not redacted.
 
 ## Log Levels
 
-golog supports six standard log levels:
+golog defines six standard log levels in `golog.DefaultLevels`:
 
-- **TRACE** (-20): Most verbose, for tracing execution flow
-- **DEBUG** (-10): Debug information for development
-- **INFO** (0): General information messages
-- **WARN** (10): Warning messages for potentially harmful situations
-- **ERROR** (20): Error conditions that don't require immediate attention
-- **FATAL** (30): Critical errors that may cause application termination
+| Level     | Value | Purpose                                         |
+|-----------|-------|-------------------------------------------------|
+| **TRACE** | `-20` | Most verbose, for tracing execution flow        |
+| **DEBUG** | `-10` | Debug information for development               |
+| **INFO**  | `0`   | General informational messages                  |
+| **WARN**  | `10`  | Warnings for potentially harmful situations     |
+| **ERROR** | `20`  | Error conditions                                |
+| **FATAL** | `30`  | Critical errors (set `GlobalPanicLevel` to panic) |
 
-### Level-specific Methods
+### Level-Specific Methods
 
 ```go
-log.Trace("Entering function").Str("function", "processData").Log()
-log.Debug("Variable state").Int("counter", 42).Log()
-log.Info("Operation completed").Log()
-log.Warn("Deprecated API used").Str("api", "/old/endpoint").Log()
-log.Error("Failed to connect").Err(err).Log()
-log.Fatal("Critical system failure").Log()
+logger.Trace("Entering function").Str("function", "processData").Log()
+logger.Debug("Variable state").Int("counter", 42).Log()
+logger.Info("Operation completed").Log()
+logger.Warn("Deprecated API used").Str("api", "/old/endpoint").Log()
+logger.Error("Failed to connect").Err(err).Log()
+logger.Fatal("Critical system failure").Log()
 ```
 
 ## Sub-loggers and Context
@@ -309,13 +333,13 @@ log.Fatal("Critical system failure").Log()
 ```go
 requestID := golog.UUIDv4()
 
-// Create a sub-logger with common attributes
-subLog := log.With().
+// Create a sub-logger with shared attributes
+subLog := logger.With().
     Str("service", "user-management").
     UUID("request_id", requestID).
     SubLogger()
 
-// All logs from subLog will include the above attributes
+// All messages from subLog include service and request_id
 subLog.Info("User created").Str("username", "john").Log()
 subLog.Error("User validation failed").Err(errors.New("invalid email")).Log()
 ```
@@ -329,76 +353,82 @@ ctx = golog.ContextWithAttribs(ctx,
     golog.NewString("user_id", "user-456"),
 )
 
-// Create logger from context
-ctxLogger := log.WithCtx(ctx)
-ctxLogger.Info("Operation started").Log() // Includes context attributes
+// Derive a logger with the context's attributes
+ctxLogger := logger.WithCtx(ctx)
+ctxLogger.Info("Operation started").Log() // Includes correlation_id and user_id
 
-// Or use the logger's InfoCtx method
-log.InfoCtx(ctx, "Operation started").Log() // Includes context attributes
+// Or pass the context directly when logging
+logger.InfoCtx(ctx, "Operation started").Log() // Includes correlation_id and user_id
 ```
 
-The context gets clones of the passed attributes, so the caller keeps ownership of them. For attributes that are built for the call, like the example above, use `ContextWithOwnedAttribs` (or `RequestWithOwnedAttribs`), which hands the attributes over to the context instead of cloning them:
+`ContextWithAttribs` clones the passed attributes so the caller keeps ownership of them. When constructing attributes inline just for the call, use `ContextWithOwnedAttribs` (or `RequestWithOwnedAttribs`) to transfer ownership directly without cloning:
 
 ```go
 ctx = golog.ContextWithOwnedAttribs(ctx, golog.NewUUID("requestID", requestID))
 ```
 
-A sub-logger created with `SubLoggerContext(ctx)` inherits the attributes of that context and keeps logging them when it is used with another context:
+`SubLoggerContext(ctx)` creates a sub-logger and an updated context that share the union of the recorded attributes and the context's attributes:
 
 ```go
-subLog, ctx := log.With().Str("service", "user-management").SubLoggerContext(ctx)
+subLog, ctx := logger.With().Str("service", "user-management").SubLoggerContext(ctx)
 ```
 
-If a message sets a key that the logger or a sub-logger already provides, the message's attribute is dropped and the inherited value is kept. Context attributes that repeat a logger key are dropped the same way, and so is a message attribute or a `Ctx(ctx)` attribute that repeats a key already written from a context.
+### Duplicate-Key Precedence
 
-Attributes that a sub-logger inherited from a context via `SubLoggerContext` are written last, so an attribute with the same key from the context that the message is logged with takes precedence over the inherited one. A sub-logger created from a request scoped context can therefore be reused for another request without mislabeling its messages. Once written, an inherited attribute is protected like any other written key. `subLog.CtxAttribs()` returns the attributes that a sub-logger inherited from a context, which `subLog.Attribs()` does not include.
+When multiple sources define the same key on a message, the highest-priority source wins and later duplicates are dropped:
 
-The fields of a message are checked against the attributes of its logger and of the contexts, not against each other: a message that sets the same key twice, for example with `Str("id", …)` and a `Loggable` that also logs `id`, writes it twice.
+1. **Logger / sub-logger attributes** (`logger.Attribs()`)
+2. **Current message context attributes** (e.g. `ctx` passed to `InfoCtx`)
+3. **Inherited context attributes** from `SubLoggerContext` (`subLog.CtxAttribs()`)
+4. **Explicit `Message.Ctx(ctx)` calls and field methods** on the message
+
+Because inherited context attributes (3) come after the message's own context attributes (2), a sub-logger created from one request's context can safely be reused with another request's context without mislabeling its messages.
+
+Note that field calls within a single message chain are not checked against each other: calling `Str("id", ...)` and a `Loggable` that also logs `"id"` on the same message writes `"id"` twice.
 
 ## Multiple Writers and Filtering
 
 ```go
-logFile, _ := os.Create("app.log")
+logFile, err := os.OpenFile("app.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+if err != nil {
+    panic(err)
+}
 defer logFile.Close()
 
-// Log to multiple outputs with different formats
+// Log to multiple outputs with different formats and filters
 config := golog.NewConfig(
     &golog.DefaultLevels,
     golog.AllLevelsActive,
     golog.NewTextWriterConfig(os.Stdout, nil, log.NewStyledColorizer()), // github.com/domonda/golog/log
-    // FilterOutBelow filters out less severe levels (lower numeric values)
-    // Warn=10, so this filters out Trace=-20, Debug=-10, Info=0
-    // Only Warn=10, Error=20, Fatal=30 will be logged to the file
+    // Warn=10, so FilterOutBelow filters out Trace=-20, Debug=-10, Info=0
+    // Only Warn, Error, and Fatal are written to the file
     golog.NewJSONWriterConfig(logFile, nil, golog.DefaultLevels.Warn.FilterOutBelow()),
 )
 
 logger := golog.NewLogger(config)
 
-// This will appear in colored text on stdout and as JSON in the file (if WARN+)
+// Written as colored text on stdout and as JSON in app.log
 logger.Error("Database connection failed").Err(errors.New("connection refused")).Log()
 ```
 
 ## Terminal Detection
 
-golog can switch between human-readable text and machine-readable JSON output based on whether the process is attached to a terminal (TTY):
+Switch automatically between human-readable text and machine-readable JSON depending on whether stdout is connected to a terminal (TTY):
 
 ```go
 config := golog.NewConfig(
     &golog.DefaultLevels,
     golog.AllLevelsActive,
     golog.DecideWriterConfigForTerminal(
-        golog.NewTextWriterConfig(os.Stdout, nil, log.NewStyledColorizer()), // Used when running in terminal
-        golog.NewJSONWriterConfig(os.Stdout, nil),                           // Used when output is piped/redirected
+        golog.NewTextWriterConfig(os.Stdout, nil, log.NewStyledColorizer()), // Terminal (TTY)
+        golog.NewJSONWriterConfig(os.Stdout, nil),                           // Piped / redirected
     ),
 )
 
 logger := golog.NewLogger(config)
 ```
 
-- **Terminal (TTY)**: colored, human-readable text
-- **Non-terminal**: JSON for log collectors and files
-
-You can also check the terminal status directly:
+You can also check terminal attachment directly:
 
 ```go
 if golog.IsTerminal() {
@@ -408,7 +438,7 @@ if golog.IsTerminal() {
 
 ## Ready-to-Use Logger (`log` subpackage)
 
-The `log` subpackage provides a pre-configured logger:
+The `log` subpackage provides a pre-configured package-level logger:
 
 ```go
 import (
@@ -426,25 +456,24 @@ func main() {
 
 ### Default Configuration
 
-The `log` package is configured with:
-
-- **Log Levels**: Uses `golog.DefaultLevels` (TRACE, DEBUG, INFO, WARN, ERROR, FATAL)
-- **Level Filter**: Filters out levels below the `LOG_LEVEL` environment variable (defaults to DEBUG if not set)
-- **Output**: Writes to stdout with automatic format selection:
-  - **Terminal**: Colorized text format for human readability
-  - **Non-terminal**: JSON format for log aggregation systems
+- **Log levels**: `golog.DefaultLevels` (`TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`)
+- **Level filter**: filters out levels below the `LOG_LEVEL` environment variable (defaults to `DEBUG`)
+- **Output**: writes to stdout — colored text on a terminal, JSON otherwise
 
 ### Customizing the Default Logger
 
-The `log.Config` variable can be modified at runtime:
+Reassign `log.Config` at startup (before concurrent logging begins):
 
 ```go
-import "github.com/domonda/golog/log"
+import (
+    "os"
+
+    "github.com/domonda/golog"
+    "github.com/domonda/golog/log"
+)
 
 func init() {
-    // Change the minimum log level
     // Info=0, so FilterOutBelow filters out Trace=-20 and Debug=-10
-    // Only Info=0, Warn=10, Error=20, Fatal=30 will be logged
     log.Config = golog.NewConfig(
         log.Levels,
         log.Levels.Info.FilterOutBelow(),
@@ -456,11 +485,9 @@ func init() {
 }
 ```
 
-The logger uses a `DerivedConfig` that references `log.Config`, so changes to `log.Config` take effect immediately without recreating the logger.
+`log.Logger` uses a `golog.DerivedConfig` pointing to `&log.Config`, so updating `log.Config` at startup takes effect immediately without recreating `log.Logger`. Because `DerivedConfig` reads `log.Config` without a mutex, if you need to change configuration concurrently at runtime, initialize `log.Config` at startup to a `*golog.DynDerivedConfig` wrapping a separate base `golog.Config` variable and update it only via `SetParent`, `SetFilter`, or `SetAdditionalWriterConfigs` (never reassign the pointed-to variable concurrently, and never pass `&log.Config` to `NewDynDerivedConfig` and assign the result back to `log.Config`, which causes infinite recursion).
 
 ### Available Package-Level Functions
-
-The `log` package exposes convenience functions for all log levels:
 
 ```go
 log.Trace("message").Log()
@@ -470,23 +497,23 @@ log.Warn("message").Log()
 log.Error("message").Log()
 log.Fatal("message").Log()
 
-// With context - attributes added to context are automatically included
-ctx := golog.ContextWithAttribs(context.Background(),
+// With context — attributes in ctx are automatically included
+ctx := golog.ContextWithOwnedAttribs(context.Background(),
     golog.NewString("request_id", "req-123"),
     golog.NewString("user_id", "user-456"),
 )
-log.InfoCtx(ctx, "processing request").Log() // Includes request_id and user_id
+log.InfoCtx(ctx, "processing request").Log()
 
 // Formatted messages
 log.Infof("User %s logged in", "john_doe").Log()
 
-// Create sub-loggers
+// Sub-loggers
 subLog := log.With().Str("component", "auth").SubLogger()
 ```
 
 ## Rotating Log Files
 
-The `logfile` subpackage rotates log files when they reach a size threshold:
+The `logfile` subpackage rotates log files automatically when they reach a size threshold:
 
 ```go
 import (
@@ -506,7 +533,6 @@ if err != nil {
 }
 defer writer.Close()
 
-// Use with golog
 config := golog.NewConfig(
     &golog.DefaultLevels,
     golog.AllLevelsActive,
@@ -514,28 +540,28 @@ config := golog.NewConfig(
 )
 
 logger := golog.NewLogger(config)
-
 logger.Info("Application started").Log()
 ```
 
-Before a write that would make the file reach 10MB:
-- The current file is renamed with a timestamp (e.g., `myapp.log.2024-01-15_10:30:45`)
-- A new file is created at the original path, and the write goes to the new file
-- If the rotation fails, the write still goes to the current file, `Write` returns a
-  `*logfile.RotateError`, and the rotation is retried by the first write at least a minute later
+Before a write that would make the file reach or exceed 10MB:
 
-`logfile.NewRotatingWriterWithCallback` or `writer.SetWriteCallback` registers a callback that is called after every write
-with the log file path, the data passed to `Write`, the number of bytes written and the write error,
-to report write errors by other means, retry failed writes, or watch the free disk space.
-`logsentry.NewLogfileWriteCallback` returns such a callback that reports the errors to Sentry.
-`logfile.FreeDiskSpace` returns the free space of the volume of a file or directory on Windows and Unix systems,
-for a callback that warns before the disk is full.
+- The current file is renamed with a timestamp (e.g. `myapp.log.2024-01-15_10:30:45`).
+- A new file is created at the original path and receives the triggering write.
+- If rotation fails, the write still goes to the current file, `Write` returns a `*logfile.RotateError`, and rotation is retried on the first write at least one minute later.
+
+Additional `logfile` helpers:
+
+- **`NewRotatingWriterWithCallback` / `SetWriteCallback`**: invokes a callback after every write with `(filePath, data, n, err)` so you can alert on errors, retry unwritten bytes `data[n:]`, or monitor disk space.
+- **`logsentry.NewLogfileWriteCallback`**: ready-made write callback that reports rotation and write failures to Sentry.
+- **`logfile.FreeDiskSpace`**: returns free bytes available to the process on the volume containing a file or directory (Windows and Unix), useful for warning before the disk fills up.
 
 ### Multiple Writers with Rotation
 
 ```go
-// Console output with colors + rotating JSON file
-fileWriter, _ := logfile.NewRotatingWriter("/var/log/app.log", "", 0644, 50*1024*1024)
+fileWriter, err := logfile.NewRotatingWriter("/var/log/app.log", "", 0644, 50*1024*1024)
+if err != nil {
+    panic(err)
+}
 defer fileWriter.Close()
 
 config := golog.NewConfig(
@@ -548,21 +574,21 @@ config := golog.NewConfig(
 logger := golog.NewLogger(config)
 ```
 
-See the [logfile package documentation](logfile/README.md) for more details.
+See [logfile/README.md](logfile/README.md) for full details.
 
-## Standard Library Integration (slog)
+## Standard Library Integration (`slog`)
 
-Use golog as a backend for Go's standard `log/slog` package via the `goslog` adapter:
+Use golog as a backend for Go's standard `log/slog` package via the `goslog` module:
 
 ```go
 import (
     "log/slog"
+    "os"
 
     "github.com/domonda/golog"
     "github.com/domonda/golog/goslog"
 )
 
-// Create golog logger
 gologLogger := golog.NewLogger(
     golog.NewConfig(
         &golog.DefaultLevels,
@@ -571,30 +597,33 @@ gologLogger := golog.NewLogger(
     ),
 )
 
-// Create slog handler that uses golog
 handler := goslog.Handler(gologLogger, goslog.ConvertDefaultLevels)
-
-// Use with slog
 logger := slog.New(handler)
 logger.Info("Hello from slog", "key", "value")
 ```
 
-Code written against `slog` keeps its API and gets golog's writers and level filters. The handler passes the `slogtest` compliance suite. See the [goslog package documentation](goslog/README.md) for more details.
+Existing `slog` code works unchanged while gaining golog's writers, level filters, and context attributes. The handler passes `testing/slogtest`. See [goslog/README.md](goslog/README.md) for details.
 
 ## Sentry
 
-The `logsentry` module provides a writer that sends log messages to Sentry. An error logged with `Err` becomes a Sentry exception. Its stack trace comes from the error when it carries one, otherwise from the call site if the Sentry client has `AttachStacktrace` enabled. The `WithContextHub` option sends events of messages logged with a request context to the request's own Sentry hub, like the one `sentryhttp` creates, so they get its user, tags and breadcrumbs. `logsentry.NewLogfileWriteCallback` reports failed writes of a rotating log file to Sentry. See the [logsentry package documentation](logsentry/README.md) for setup.
+The `logsentry` module provides a writer that sends log messages to Sentry:
+
+- Errors logged with `Err` become Sentry exceptions, using the error's own stack trace when it carries one (or the call-site stack if `AttachStacktrace` is enabled).
+- Pass `logsentry.WithContextHub()` to route events to the request's own Sentry hub (such as the one `sentryhttp` attaches), preserving per-request user, tags, and breadcrumbs.
+- Use `logsentry.NewLogfileWriteCallback` to report failed writes or rotations of a `logfile.RotatingWriter` to Sentry.
+
+See [logsentry/README.md](logsentry/README.md) for full setup and error-routing guides.
 
 ## HTTP Middleware
 
-`golog.HTTPMiddlewareHandler` logs each incoming request and attaches a request ID to it:
+`golog.HTTPMiddlewareHandler` logs incoming requests and attaches a request ID to each request context:
 
 ```go
 logger := golog.NewLogger(config)
 
 mux := http.NewServeMux()
 mux.HandleFunc("/api/users", func(w http.ResponseWriter, r *http.Request) {
-    // Includes the requestID attribute set by the middleware
+    // Automatically includes the requestID attribute set by the middleware
     logger.InfoCtx(r.Context(), "Listing users").Log()
 })
 
@@ -603,11 +632,12 @@ http.ListenAndServe(":8080", handler)
 ```
 
 The middleware:
-- takes the request ID from the `X-Request-ID` header, or from `X-Correlation-ID` when `X-Request-ID` is missing; if that value isn't a UUID, it generates a random v4 UUID
-- stores it as the `requestID` attribute in the request context and sets it as the `X-Request-ID` response header
-- logs the remote address, method, URI and headers; pass header names after the message to log only those, or `golog.HTTPNoHeaders` to log none
 
-`golog.HTTPMiddlewareFunc` returns the same middleware as a `func(http.Handler) http.Handler`, the form routers like gorilla/mux expect.
+- Reads the request ID from `X-Request-ID`, falling back to `X-Correlation-ID`; if missing or not a valid UUID, generates a random v4 UUID.
+- Stores it as the `requestID` attribute in the request context and sets the `X-Request-ID` response header.
+- Logs the remote address, method, URI, content length (if positive), and headers; pass specific header names after the message to log only those, or `golog.HTTPNoHeaders` to log none.
+
+`golog.HTTPMiddlewareFunc` returns the same middleware as `func(http.Handler) http.Handler` for routers like `gorilla/mux`.
 
 ## Advanced Features
 
@@ -615,7 +645,7 @@ The middleware:
 
 ```go
 colorizer := log.NewStyledColorizer() // github.com/domonda/golog/log
-// or implement your own golog.Colorizer interface
+// or implement the golog.Colorizer interface yourself
 
 config := golog.NewConfig(
     &golog.DefaultLevels,
@@ -624,7 +654,7 @@ config := golog.NewConfig(
 )
 ```
 
-`log.NewStyledColorizer` honors the `NO_COLOR` and `CLICOLOR`/`CLICOLOR_FORCE` environment variables.
+`log.NewStyledColorizer` respects the `NO_COLOR` and `CLICOLOR`/`CLICOLOR_FORCE` environment variables.
 
 ### Call Stack Logging
 
@@ -641,59 +671,50 @@ defer func() {
 
 ### Struct Field Logging: Tags and Modifiers
 
-`StructFields` and `TaggedStructFields` walk a struct via reflection and log
-each matching field as an attribute. They are driven entirely by struct tags,
-with modifiers that mirror `encoding/json.Marshal` semantics plus a handful of
-golog-specific additions.
+`StructFields` and `TaggedStructFields` walk a struct via reflection and log each matching exported field as an attribute. Modifiers mirror `encoding/json.Marshal` semantics plus golog-specific additions.
 
 #### Tag resolution
 
-`StructFields(s)` looks for tags in this order — **first match wins**:
+`StructFields(s)` checks tags in this order (**first match wins**):
 
 1. `golog:"..."`
 2. `log:"..."`
 3. `json:"..."`
 
-Only the first tag present on a field is consulted. Other tags on the same field
-are ignored. Fields with **none** of those tags are skipped entirely (this is a
-deliberate difference from `encoding/json.Marshal`, which would use the Go field
-name: golog errs on the side of not leaking untagged internal fields into logs).
+Only the first tag present on a field is consulted; other tags on that field are ignored. Fields with **none** of those tags are skipped (unlike `encoding/json.Marshal`, golog avoids accidentally leaking untagged internal fields into logs).
 
-`TaggedStructFields(s, "json")` does the same with a single caller-chosen tag.
+`TaggedStructFields(s, "json")` checks only a single caller-chosen tag.
 
-**Wildcard escape hatch:** passing the empty string as the key tag,
-`TaggedStructFields(s, "")`, matches every exported field with no rename and no
-modifiers — every field is logged under its Go name, struct tags ignored. Use
-this when you want to dump a struct wholesale and you don't care about per-field
-tags. (`StructFields(s)` deliberately stays strict tag-driven; the wildcard is
-opt-in.)
+**Wildcard escape hatch:** `TaggedStructFields(s, "")` logs every exported field under its Go field name, ignoring struct tags and modifiers.
 
 #### Tag value grammar
 
-Each tag value is `name,mod1,mod2,...`:
+Each tag value has the form `name,mod1,mod2,...`:
 
-| Tag value                    | Log key       | Notes                                     |
-|------------------------------|---------------|-------------------------------------------|
-| `"field_name"`               | `field_name`  | explicit name                             |
-| `""`                         | Go field name | empty → fall back to field name            |
-| `",omitempty"`               | Go field name | empty name with modifier → fall back       |
-| `"-"` (bare, no comma)       | *skipped*     | only the bare form skips                  |
-| `"-,..."` (comma follows)    | `-`           | literal field name `-` + modifiers        |
+| Tag value                 | Log key       | Notes                                |
+|---------------------------|---------------|--------------------------------------|
+| `"field_name"`            | `field_name`  | explicit name                        |
+| `""`                      | Go field name | empty → fall back to Go field name   |
+| `",omitempty"`            | Go field name | empty name + modifier → fall back    |
+| `"-"` (bare, no comma)    | *skipped*     | only the bare form skips the field   |
+| `"-,..."` (comma follows) | `-`           | literal field name `-` + modifiers   |
 
-Whitespace around the name and each modifier is trimmed. Unknown modifier
-tokens are ignored silently, so `json:"name,omitnull"` is a valid tag for both
-`encoding/json.Marshal` (which ignores `omitnull`) and golog (which honors it).
+Whitespace around the name and each modifier is trimmed. Unknown modifier tokens are ignored silently, so `json:"name,omitnull"` works with both `encoding/json.Marshal` and golog.
 
 #### Modifiers
 
-| Modifier    | Suppress when…                                                                 |
-|-------------|---------------------------------------------------------------------------------|
-| `omitempty` | `false`, `0`, nil pointer/interface, empty array/slice/map/string. Exactly matches `encoding/json.Marshal`. Does **not** catch zero structs or `time.Time{}`. |
-| `omitzero`  | The type's `IsZero() bool` method returns true, **or** the value is the Go zero value (via `reflect.Value.IsZero`). Catches `time.Time{}` and any zero struct. Strict superset of `encoding/json`'s Go 1.24 `omitzero`. Both value-receiver and pointer-receiver `IsZero` methods are honored. |
-| `omitnull`  | The type's `IsNull() bool` method returns true. Falls back to `omitzero` semantics when the type has no `IsNull` method. Use for nullable wrappers with an `IsNull` method (`golog.Timestamp`, `uu.NullableID`) where "null" is richer than "all bytes zero". Both value-receiver and pointer-receiver `IsNull` methods are honored. |
-| `redact`    | (not a suppression modifier) — replaces the value with `"***REDACTED***"` before it reaches the writer. Also spelled `redacted`. Suppression modifiers win over redact: `json:",redact,omitempty"` on an empty string emits nothing, not the marker. |
+| Modifier    | Behavior |
+|-------------|----------|
+| `omitempty` | Suppresses `false`, `0`, nil pointer/interface, and empty array/slice/map/string. Matches `encoding/json.Marshal`. Does **not** catch zero structs or `time.Time{}`. |
+| `omitzero`  | Suppresses when `IsZero() bool` returns `true` **or** `reflect.Value.IsZero()` is `true`. Catches `time.Time{}` and zero structs (strict superset of Go 1.24's `encoding/json` `omitzero`). Honors both value- and pointer-receiver `IsZero` methods. |
+| `omitnull`  | Suppresses when `IsNull() bool` returns `true`, falling back to `omitzero` if the type has no `IsNull` method. Useful for nullable wrappers like `golog.Timestamp` where "null" is richer than "all zero bytes". Honors both value- and pointer-receiver `IsNull` methods. |
+| `redact`    | Replaces the value with `"***REDACTED***"` before it reaches the writer (also spelled `redacted`). Suppression modifiers take precedence: `json:",redact,omitempty"` on an empty string emits nothing. |
 
-Modifiers OR together — any passing check suppresses the field.
+Suppression modifiers OR together — any matching check suppresses the field.
+
+> **Redaction scope**: `,redact` is enforced only by `StructFields` and non-wildcard `TaggedStructFields` on top-level fields and leaf fields promoted from anonymous-embedded structs (a tag on an embedded struct field itself is ignored, and `TaggedStructFields(s, "")` ignores all tags and modifiers). Other paths — `Message.AsJSON`, `encoding/json.Marshal`, `Message.Any`, and non-anonymous nested struct fields or maps/slices of structs — ignore `,redact`. To protect secrets across `encoding/json.Marshal`, `Message.AsJSON`, maps, and arbitrary nesting, use `json:"-"` or implement `json.Marshaler` / `encoding.TextMarshaler` with a **value receiver** (a pointer receiver is skipped on non-addressable map values and value structs; implementing `Loggable` with a value receiver covers only direct `Message.Loggable`, `Message.Any`, slices/arrays passed to `Message.Any`, and direct fields of `StructFields`).
+
+> **Example of `omitnull` vs. `omitzero`**: for a type `NullString struct { String string; Valid bool }` with `func (n NullString) IsNull() bool { return !n.Valid }`, the value `NullString{String: "stale", Valid: false}` is null but not the Go zero value — `omitnull` suppresses it, while `omitzero` keeps it. Types without `IsNull` (such as `sql.NullString`) fall back to `omitzero`.
 
 #### Complete example
 
@@ -718,16 +739,14 @@ user := User{
 
 log.Info("user").TaggedStructFields(user, "json").Log()
 // Output: ... id=123 name="john_doe" APIKey="***REDACTED***" created_at="2026-04-14T..."
-// (DeletedAt suppressed by omitnull, Internal never considered.)
+// (DeletedAt suppressed by omitnull; Internal skipped because untagged.)
 ```
 
 > **Changed in v1.0.6**
 >
 > - `log:"redact"` (bare, no comma) **no longer triggers redaction** — under the unified parser it names the field `"redact"`. Put the modifier after a comma: `log:",redact"` or `golog:",redact"` (combinable with other modifiers: `golog:",redact,omitempty"`).
-> - `StructFields(s)` on an untagged struct now logs **nothing**. Previously it logged every exported field by its Go name. The cleanest replacement is `TaggedStructFields(s, "")`, the wildcard escape hatch documented above. Per-field, you can also add an empty tag like `json:""` or `golog:""` to opt in.
-> - `TaggedStructFields(s, "json")` with `json:""` now logs the field (Go field name), previously it skipped. This is `encoding/json.Marshal` parity.
-
-`omitnull` vs `omitzero`, concretely: take a type `NullString struct { String string; Valid bool }` with `func (n NullString) IsNull() bool { return !n.Valid }`. The value `NullString{String: "stale", Valid: false}` is null but not the Go zero value, so `omitnull` drops it and `omitzero` keeps it. Types without an `IsNull` method, such as `sql.NullString`, get `omitzero` semantics.
+> - `StructFields(s)` on an untagged struct now logs **nothing** (previously it logged every exported field). Use `TaggedStructFields(s, "")` as the wildcard escape hatch, or opt in per field with `json:""` / `golog:""`.
+> - `TaggedStructFields(s, "json")` with `json:""` now logs the field under its Go name (matching `encoding/json.Marshal`).
 
 ### Custom Levels
 
@@ -752,23 +771,20 @@ customLevels := &golog.Levels{
 
 ### Level Filtering
 
-Log levels have numeric values where lower = more verbose, higher = more severe:
+Log levels are numeric, where lower values are more verbose and higher values are more severe:
 `Trace=-20 < Debug=-10 < Info=0 < Warn=10 < Error=20 < Fatal=30`
 
 ```go
-// FilterOutBelow filters out less severe levels (lower numeric values)
-// Warn=10, so this filters out Trace=-20, Debug=-10, Info=0
-// Result: only Warn, Error, Fatal are logged
+// Filter out less severe levels (Trace, Debug, Info); only Warn, Error, Fatal are logged
 filter := golog.DefaultLevels.Warn.FilterOutBelow()
 
-// Filter out only DEBUG level (Debug=-10)
+// Filter out only DEBUG
 debugFilter := golog.DefaultLevels.Debug.FilterOut()
 
-// Filter out everything except INFO (Info=0)
+// Filter out everything except INFO
 infoOnlyFilter := golog.DefaultLevels.Info.FilterOutAllOther()
 
-// Combine multiple filters (filters are OR'd together)
-// This filters out both Trace and Debug
+// Combine multiple filters (OR'd together — filters out both Trace and Debug)
 combinedFilter := golog.JoinLevelFilters(
     golog.DefaultLevels.Trace.FilterOut(),
     golog.DefaultLevels.Debug.FilterOut(),
@@ -777,10 +793,7 @@ combinedFilter := golog.JoinLevelFilters(
 
 ### Logging in a Fixed Timezone
 
-Set `Format.Location` to render every formatted time value, both the log line
-timestamp and structured `time.Time` attributes, in a fixed timezone. The writer
-calls `time.Time.In` on each value before formatting, so the underlying instant
-is preserved. Leave it nil (the default) to keep each value's original location.
+Set `Format.Location` to format every time value — both the log-line timestamp and structured `time.Time` attributes — in a fixed timezone via `time.Time.In`. Leave it `nil` (the default) to keep each value's original location.
 
 ```go
 tokyo, _ := time.LoadLocation("Asia/Tokyo")
@@ -797,15 +810,12 @@ config := golog.NewConfig(
 
 ### Parsing Log Timestamps
 
-Use `golog.Timestamp` when you need to read log timestamps back out of JSON, a database column,
-or any other place where the format varies. It wraps `time.Time` with JSON, `sql.Scanner`,
-`driver.Valuer`, and null semantics, and parses a wide range of common layouts out of the box:
+Use `golog.Timestamp` to read log timestamps back out of JSON, a database column, or any source with varying layouts. It wraps `time.Time` with JSON marshalling, `sql.Scanner`, `driver.Valuer`, and null semantics:
 
 ```go
-// JSON unmarshal: accepts RFC3339(+nano), golog's own
-// "2006-01-02 15:04:05.000", Apache/NGINX CLF, RFC1123(Z),
-// syslog Stamp, compact ISO 8601, Go log default, or a JSON
-// integer interpreted as Unix epoch seconds. JSON null is zero.
+// JSON unmarshal accepts RFC3339(+nano), golog's "2006-01-02 15:04:05.000",
+// Apache/NGINX CLF, RFC1123(Z), syslog Stamp, compact ISO 8601, Go stdlib log,
+// or a JSON integer (Unix epoch seconds). JSON null unmarshals to zero.
 type logLine struct {
     Time    golog.Timestamp `json:"time"`
     Level   string          `json:"level"`
@@ -815,7 +825,7 @@ type logLine struct {
 // Directly parse a string with any supported layout:
 ts, err := golog.ParseTimestamp("2024-01-15 10:30:45.000")
 
-// Plug into database/sql — SQL NULL maps to the zero value:
+// Use with database/sql — SQL NULL maps to the zero value:
 var ts golog.Timestamp
 err = db.QueryRow("SELECT logged_at FROM events WHERE id = $1", id).Scan(&ts)
 if ts.IsNull() {
@@ -823,86 +833,70 @@ if ts.IsNull() {
 }
 ```
 
-The accepted layouts live in the exported `golog.TimestampFormats` slice, so you can extend
-or replace it before use if your log source needs extra layouts. `MarshalJSON` always emits
-`DefaultTimeFormat` (`time.RFC3339Nano`), or `null` when the value is zero.
+The accepted layouts live in `golog.TimestampFormats` and can be extended or replaced at startup if needed. `MarshalJSON` emits `DefaultTimeFormat` (`time.RFC3339Nano`), or `null` when zero.
 
-For storing the current request's event time in `context.Context`, use
-`golog.ContextWithTimestamp(ctx, t)` together with `golog.TimestampFromContextOrNow(ctx)`
-(returns `time.Now()` when no timestamp is stored or the stored value is zero).
+To attach an event timestamp to a `context.Context`, use `golog.ContextWithTimestamp(ctx, t)` with `golog.TimestampFromContextOrNow(ctx)` (returns `time.Now()` when unset or zero).
 
-> **Changed in v1.0.6:** the old `golog.Timestamp(ctx context.Context) time.Time`
-> helper has been renamed to `golog.TimestampFromContextOrNow(ctx)` to free the `Timestamp`
-> identifier for the new type. `ContextWithTimestamp` is now generic over
-> `time.Time | golog.Timestamp`.
+> **Changed in v1.0.6:** the old `golog.Timestamp(ctx context.Context) time.Time` helper was renamed to `golog.TimestampFromContextOrNow(ctx)` to free the `Timestamp` identifier for the struct type. `ContextWithTimestamp` is generic over `time.Time | golog.Timestamp`.
 
 ## Thread Safety
 
-A `Logger` is safe for concurrent use: goroutines can log with the same logger,
-derive sub-loggers from it and share contexts with attribs without locking.
-The guarantee depends on these rules:
+A `Logger` is safe for concurrent use: multiple goroutines can log with the same logger, derive sub-loggers, and share contexts carrying attributes without external locking, provided you follow these rules:
 
-- A `Message` belongs to the goroutine that created it. Don't use it after `Log()`.
-- The `io.Writer` of `NewJSONWriterConfig` and `NewTextWriterConfig` gets one
-  `Write` call per message, concurrently from all logging goroutines.
-  `*os.File` and `logfile.RotatingWriter` are safe for that; guard other writers,
-  like a `bytes.Buffer`, with a mutex.
-- The callback of `NewCallbackWriterConfig` is called concurrently.
-- `Logger.RemoveAttribs` returns the attribs to the mempool: call it only when
-  no other goroutine uses the logger.
-- Package variables like `golog.GlobalPanicLevel`, `golog.FilterHTTPHeaders`
-  and those of the `log` package are read without synchronization: set them
-  before logging starts. Use a `golog.DynDerivedConfig` to change the parent,
-  level filter or writer configs at runtime. `golog.SetErrorHandler` is safe
-  to call at any time.
+- **Single-use messages**: a `Message` belongs to the goroutine that created it. Do not use it after `Log()`, `LogAndPanic()`, `SubLogger()`, or `SubLoggerContext()`.
+- **Concurrent `io.Writer`s**: the `io.Writer` passed to `NewJSONWriterConfig` or `NewTextWriterConfig` receives one `Write` call per message concurrently from all logging goroutines. `*os.File` and `logfile.RotatingWriter` are safe for this; wrap writers like `bytes.Buffer` with a mutex.
+- **Concurrent callbacks**: the callback passed to `NewCallbackWriterConfig` is invoked concurrently.
+- **`Logger.RemoveAttribs`**: returns attributes to the memory pool; call it only when no other goroutine is using the logger.
+- **Startup-only package variables**: `golog.GlobalPanicLevel`, `golog.FilterHTTPHeaders`, `golog.BinaryEncoder`, `golog.TrimCallStackPathPrefix`, `golog.TimestampFormats`, and the exported variables of the `log` package are read without synchronization — set them before logging starts. Use `golog.DynDerivedConfig` to change a logger's parent, level filter, or writer configs concurrently at runtime. `golog.SetErrorHandler` is safe to call at any time.
 
 ## Comparison with zerolog and zap
 
-| Behavior                                                | zerolog              | zap             | golog |
-|---------------------------------------------------------|----------------------|-----------------|-------|
-| Zero allocations, JSON with fields                      | Yes                  | No (1 alloc)    | Yes   |
-| Zero allocations, uncolored text output                 | No (42 allocs)       | No (4 allocs)   | Yes   |
-| Drops message keys that repeat a logger, sub-logger or context key | No          | No              | Yes   |
-| Merges attributes stored in `context.Context`           | No (stores a logger) | No              | Yes   |
+| Behavior                                                           | zerolog              | zap           | golog |
+|--------------------------------------------------------------------|----------------------|---------------|-------|
+| Zero allocations, JSON with fields                                 | Yes                  | No (1 alloc)  | Yes   |
+| Zero allocations, uncolored text output                            | No (42 allocs)       | No (4 allocs) | Yes   |
+| Drops message keys that repeat a logger, sub-logger, or context key | No                   | No            | Yes   |
+| Merges attributes stored in `context.Context`                      | No (stores a logger) | No            | Yes   |
 
-All three can write to several outputs: zerolog with `MultiLevelWriter`, zap with `zapcore.NewTee`, golog by passing several writer configs to `NewConfig`.
+All three support multiple outputs: zerolog via `MultiLevelWriter`, zap via `zapcore.NewTee`, and golog by passing multiple writer configs to `NewConfig`.
 
-Choose something else when:
+Choose another library when:
 
-- **zerolog**: JSON throughput is the priority. It is about 2.3× faster than golog at JSON (95 vs 216 ns with 4 fields), but its `ConsoleWriter` text output is about 6× slower (1390 vs 237 ns).
-- **zap**: you prefer typed `zap.Field` values passed as variadic arguments over a fluent builder.
-- **slog**: you want no dependencies beyond the standard library. You can still add golog later as a `slog` backend through `goslog`.
+- **zerolog**: raw JSON throughput is the top priority. It is ~2.3× faster than golog at JSON (95 vs. 216 ns with 4 fields), though its `ConsoleWriter` text output is ~6× slower (1390 vs. 237 ns).
+- **zap**: you prefer typed `zap.Field` variadic arguments over a fluent builder.
+- **slog**: you want zero dependencies beyond the standard library. You can still adopt golog later as a `slog` backend via `goslog`.
 
 ## API Reference
 
 ### Core Types
 
-- **Logger**: The logger; its level methods and `With` are safe to call on a nil `*Logger`
-- **Message**: Fluent message builder returned by the level methods
-- **Loggable**: Interface for a type that logs its own fields with `Log(*Message)`; `LoggableFunc` adapts a function
-- **Attrib, Attribs**: Attributes recorded for sub-loggers and contexts; `Attribs` is a `Loggable`
-- **Config**: Interface for logger configuration, created with `NewConfig`
-- **WriterConfig**: Interface for an output writer with its format and level filter
-- **Level**: Log level type
-- **LevelFilter**: Bit mask of levels to filter out
-- **Format**: Layout config for timestamp keys, timestamp layouts, level keys, message keys, structured `time.Time` attributes, and an optional `*time.Location` to render every time value in a fixed timezone
-- **Timestamp**: `time.Time` wrapper with JSON, `database/sql.Scanner`/`driver.Valuer`, and null semantics, tuned for parsing log timestamps in many common formats
+- **`Logger`**: The logger; its level methods and `With` are safe to call on a nil `*Logger`
+- **`Message`**: Fluent message builder returned by level methods and `Logger.With`
+- **`Loggable`**: Interface for types that log their own fields via `Log(*Message)`; `LoggableFunc` adapts a function
+- **`Attrib`, `Attribs`**: Pooled attributes for sub-loggers and contexts; `Attribs` implements `Loggable`
+- **`Config`**: Configuration interface created with `NewConfig`
+- **`DerivedConfig`, `DynDerivedConfig`**: Derived configurations (immutable vs. mutex-protected runtime-mutable)
+- **`WriterConfig`**: Factory interface for an output writer with its format and level filter
+- **`Level`**: Numeric log level (`int8`, valid range `-32..31`)
+- **`LevelFilter`**: 64-bit bitmask of levels to filter out
+- **`Format`**: Layout config for timestamp/level/message keys, timestamp layouts, structured `time.Time` layout, and optional fixed `*time.Location`
+- **`Timestamp`**: `time.Time` wrapper with JSON, `database/sql.Scanner`/`driver.Valuer`, and null semantics for parsing log timestamps
 
 ### Writer Types
 
-- **JSONWriter**: Structured JSON output
-- **TextWriter**: Human-readable text output
-- **CallbackWriter**: Custom callback-based writer
-- **NopWriter**: No-operation writer for testing
+- **`JSONWriter`**: Structured JSON output
+- **`TextWriter`**: Human-readable text output (with optional `Colorizer`)
+- **`CallbackWriter`**: Custom callback-based writer
+- **`NopWriter`**: No-operation writer for testing
 
-To write to several outputs, pass several writer configs to `NewConfig`.
+To write to multiple outputs, pass multiple `WriterConfig` values to `NewConfig`.
 
-For complete API documentation, see [pkg.go.dev](https://pkg.go.dev/github.com/domonda/golog). Changes per release are listed in [CHANGELOG.md](CHANGELOG.md).
+For full API docs, see [pkg.go.dev](https://pkg.go.dev/github.com/domonda/golog). Release history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 
-The repo is a Go workspace with several modules. `./test-workspace.sh` builds, vets and tests every module except `tools/`, and runs gosec on the same modules except `examples/`. [AGENTS.md](AGENTS.md) describes the module layout.
+This repository is a multi-module Go workspace. Run `./test-workspace.sh` to build, vet, and test every module except `tools/`, and run gosec on those same modules except `examples/`. See [AGENTS.md](AGENTS.md) for the workspace layout and conventions.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.

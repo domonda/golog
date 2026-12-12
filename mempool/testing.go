@@ -19,10 +19,10 @@ var (
 	// onPutBack is called when any pooled item is returned to its pool
 	onPutBack func(value any)
 
-	// numOutstanding tracks the number of outstanding items per type for testing
-	// This is not thread-safe and should only be used in single-threaded test contexts
+	// numOutstanding tracks the number of outstanding items per type for testing,
+	// guarded by numOutstandingMtx.
 	numOutstanding map[string]int
-	// numOutstandingMtx protects numOutstanding from concurrent access
+	// numOutstandingMtx protects numOutstanding from concurrent access.
 	numOutstandingMtx sync.RWMutex
 )
 

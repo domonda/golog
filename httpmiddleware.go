@@ -64,7 +64,7 @@ func GetRequestUUIDFromContext(ctx context.Context) (requestID [16]byte, ok bool
 // GetRequestIDFromContext returns a string
 // that was added to the context as attribute with the key "requestID".
 // If the context has no requestID attribute
-// then and empty string will be returned.
+// then an empty string will be returned.
 func GetRequestIDFromContext(ctx context.Context) string {
 	requestID := AttribsFromContext(ctx).Get(requestIDKey)
 	if requestID == nil {
@@ -97,7 +97,7 @@ func ContextWithRequestID(ctx context.Context, requestID string) context.Context
 	return ContextWithOwnedAttribs(ctx, NewString(requestIDKey, requestID))
 }
 
-// HTTPMiddlewareHandler returns a HTTP middleware handler that passes through a UUID requestID.
+// HTTPMiddlewareHandler returns an HTTP middleware handler that passes through a UUID requestID.
 // The requestID will be added as UUID Attrib to the http.Request before calling the next handler.
 // If available the X-Request-ID or X-Correlation-ID HTTP request header will be used as requestID.
 // It has to be a valid UUID in the format "994d5800-afca-401f-9c2f-d9e3e106e9ef".
@@ -126,7 +126,7 @@ func HTTPMiddlewareHandler(next http.Handler, logger *Logger, level Level, messa
 	)
 }
 
-// HTTPMiddlewareFunc returns a HTTP middleware function that passes through a UUID requestID.
+// HTTPMiddlewareFunc returns an HTTP middleware function that passes through a UUID requestID.
 // The requestID will be added as UUID Attrib to the http.Request before calling the next handler.
 // If available the X-Request-ID or X-Correlation-ID HTTP request header will be used as requestID.
 // It has to be a valid UUID in the format "994d5800-afca-401f-9c2f-d9e3e106e9ef".
@@ -182,7 +182,7 @@ func HTTPMiddlewareRespondPlaintextCtxLogsIfNotOK(wrapped http.Handler, filter .
 		}
 
 		// Response was OK, copy recorded response
-		// to actual to response
+		// to the actual response
 		for k, vals := range responseRecorder.Header() {
 			for _, v := range vals {
 				response.Header().Add(k, v)

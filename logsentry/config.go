@@ -54,7 +54,7 @@ type withoutLoggingCtxKey struct{}
 // Example:
 //
 //	ctx := logsentry.ContextWithoutLogging(context.Background())
-//	logger.WithContext(ctx).Error("This won't go to Sentry").Log()
+//	logger.ErrorCtx(ctx, "This won't go to Sentry").Log()
 func ContextWithoutLogging(parent context.Context) context.Context {
 	if IsContextWithoutLogging(parent) {
 		return parent

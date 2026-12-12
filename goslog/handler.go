@@ -9,6 +9,7 @@ golog's flexible output formatting, multiple writers, and performance optimizati
 
 	import (
 		"log/slog"
+		"os"
 
 		"github.com/domonda/golog"
 		"github.com/domonda/golog/goslog"

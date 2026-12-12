@@ -1,7 +1,6 @@
-# Golog Comparative Benchmarks
+# golog Comparative Benchmarks
 
-Comparative benchmarks of golog and other Go structured logging libraries,
-with the same scenarios on the same machine.
+Comparative benchmarks of golog against other Go structured logging libraries, run on the same scenarios and machine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="charts/speed-dark.svg">
@@ -15,32 +14,30 @@ with the same scenarios on the same machine.
 
 ## Libraries Compared
 
-- **golog** - This library
-- **zerolog** - High-performance structured logging
-- **zap** - Uber's fast, structured, leveled logger
-- **slog** - Go standard library's structured logging (Go 1.21+)
-- **logrus** - Popular structured logger
+- **golog** — This library
+- **zerolog** — High-performance structured logging
+- **zap** — Uber's fast, structured, leveled logger
+- **slog** — Go standard library structured logging (Go 1.21+)
+- **logrus** — Popular structured logger
 
 ## Running the Benchmarks
 
-The benchmarks are in a separate module at `benchmarks/` to avoid adding dependencies on other
-logging libraries (zerolog, zap, logrus) to the main golog module. The benchmarks module uses
-a `replace` directive to reference the local golog package.
+The benchmarks live in a separate Go module (`benchmarks/`) so zerolog, zap, and logrus never become dependencies of the core golog module. The module uses a `replace` directive pointing at the local root module.
 
-To run all comparative benchmarks from the golog directory:
+From the repository root:
 
 ```bash
 go test ./benchmarks -bench=. -benchmem -benchtime=2s
 ```
 
-Or from the benchmarks directory:
+Or from `benchmarks/`:
 
 ```bash
 cd benchmarks
 go test -bench=. -benchmem -benchtime=2s
 ```
 
-To run a specific benchmark:
+Run a single scenario:
 
 ```bash
 go test ./benchmarks -bench=BenchmarkSimpleMessage -benchmem
@@ -48,8 +45,7 @@ go test ./benchmarks -bench=BenchmarkSimpleMessage -benchmem
 
 ## Redrawing the Charts
 
-`results.txt` holds the raw output of the run shown here. The charts in `charts/`
-are drawn from it with the median of all runs:
+`results.txt` stores the raw benchmark output shown below. Regenerate the SVG charts in `charts/` using the median of 6 runs:
 
 ```bash
 cd benchmarks
@@ -59,47 +55,19 @@ go run ./cmd/benchcharts results.txt charts
 
 ## Benchmark Scenarios
 
-The benchmarks test several common logging scenarios:
-
-### 1. BenchmarkSimpleMessage
-Tests logging a simple message without any structured fields.
-- **Use case**: Basic event logging
-- **What it measures**: Baseline performance overhead
-
-### 2. BenchmarkWithFields
-Tests logging a message with 4 structured fields (string, int, float, bool).
-- **Use case**: Standard structured logging
-- **What it measures**: Field serialization performance
-
-### 3. BenchmarkWithManyFields
-Tests logging a message with 10 structured fields.
-- **Use case**: Rich contextual logging
-- **What it measures**: Performance with complex log entries
-
-### 4. BenchmarkWithAccumulatedContext
-Tests logging with pre-configured logger context.
-- **Use case**: Request-scoped logging with common fields
-- **What it measures**: Sub-logger and context handling efficiency
-
-### 5. BenchmarkDisabled
-Tests the overhead when logging at a disabled level.
-- **Use case**: Debug logging in production
-- **What it measures**: Branch prediction and no-op performance
-
-### 6. BenchmarkComplexFields
-Tests logging with complex types (errors, timestamps).
-- **Use case**: Error logging and time-based events
-- **What it measures**: Complex type serialization
-
-### 7. BenchmarkTextOutput
-Tests text/console output format instead of JSON.
-- **Use case**: Human-readable development logs
-- **What it measures**: Text formatting performance
+| Scenario                          | What It Measures |
+|-----------------------------------|------------------|
+| `BenchmarkSimpleMessage`          | Baseline JSON log message with no fields. |
+| `BenchmarkWithFields`             | JSON log message with 4 fields (`string`, `int`, `float64`, `bool`). |
+| `BenchmarkWithManyFields`         | JSON log message with 10 fields (strings, ints, floats, bools). |
+| `BenchmarkWithAccumulatedContext` | Sub-logger with 2 pre-attached fields plus 2 per-message fields (JSON). |
+| `BenchmarkDisabled`               | Overhead of a `Debug` call with 2 fields when the active level is `Warn`. |
+| `BenchmarkComplexFields`          | JSON error log with 4 fields (`string`, `int`, `error`, `time.Time`). |
+| `BenchmarkTextOutput`             | Uncolored text/console output with 2 fields (`string`, `int`). |
 
 ## Benchmark Results
 
-Results from an Apple M5 Pro with Go 1.27.4, median of 6 runs of
-`go test -bench=. -benchmem -benchtime=2s -count=6` (18 CPUs):
+Results from an Apple M5 Pro with Go 1.27.4, median of 6 runs of `go test -bench=. -benchmem -benchtime=2s -count=6` (18 CPUs):
 
 ```text
 goos: darwin
@@ -149,125 +117,82 @@ BenchmarkTextOutput/slog-18             	  6373942	       361 ns/op	      48 B/o
 BenchmarkTextOutput/logrus-18           	  3524602	       663 ns/op	    1169 B/op	      15 allocs/op
 ```
 
-### Golog Allocation Summary
+### golog Summary
 
-| Scenario                       | ns/op   | B/op  | allocs/op |
-|--------------------------------|---------|-------|-----------|
-| Simple Message                 | 151     | 0     | 0         |
-| With Fields (4 fields)         | 216     | 0     | 0         |
-| Many Fields (10 fields)        | 296     | 0     | 0         |
-| Accumulated Context            | 255     | 0     | 0         |
-| Complex Fields (error, time)   | 224     | 0     | 0         |
-| Text Output                    | 237     | 0     | 0         |
-| **Disabled Logging**           | **30**  | **0** | **0**     |
+| Scenario                     | ns/op  | B/op | allocs/op |
+|------------------------------|--------|------|-----------|
+| Simple Message               | 151    | 0    | 0         |
+| With Fields (4 fields)       | 216    | 0    | 0         |
+| Many Fields (10 fields)      | 296    | 0    | 0         |
+| Accumulated Context          | 255    | 0    | 0         |
+| Complex Fields (error, time) | 224    | 0    | 0         |
+| Text Output                  | 237    | 0    | 0         |
+| **Disabled Logging**         | **30** | **0** | **0**    |
 
-### Library Allocation Comparison
+### Allocation Comparison (Selected Scenarios)
 
 | Library     | Simple Message      | With Fields          | Disabled           |
 |-------------|---------------------|----------------------|--------------------|
-| **zerolog** | 0 B/op, 0 allocs    | 0 B/op, 0 allocs     | 0 B/op, 0 allocs   |
 | **golog**   | 0 B/op, 0 allocs    | 0 B/op, 0 allocs     | 0 B/op, 0 allocs   |
+| **zerolog** | 0 B/op, 0 allocs    | 0 B/op, 0 allocs     | 0 B/op, 0 allocs   |
 | **zap**     | 0 B/op, 0 allocs    | 256 B/op, 1 alloc    | 128 B/op, 1 alloc  |
 | **slog**    | 0 B/op, 0 allocs    | 104 B/op, 8 allocs   | 48 B/op, 3 allocs  |
 | **logrus**  | 778 B/op, 19 allocs | 1653 B/op, 34 allocs | 528 B/op, 6 allocs |
 
 ### What golog Does Beyond the Comparison
 
-`BenchmarkGologFeatures` measures golog features the comparative scenarios don't use,
-each with the 4 fields of `BenchmarkWithFields`:
+`BenchmarkGologFeatures` measures golog features not exercised in the single-writer comparison above, each with the same 4 fields as `BenchmarkWithFields`:
 
-| Sub-benchmark                              | What it adds                                         | ns/op | allocs/op |
-|--------------------------------------------|------------------------------------------------------|-------|-----------|
-| `one-writer`                               | the baseline, one JSON writer                        | 209   | 0         |
-| `json-and-text-writers`                    | a text writer, written in the same call              | 430   | 0         |
-| `context-attribs`                          | 2 attributes from the message's `context.Context`    | 260   | 0         |
-| `recorded-and-context-attribs-two-writers` | a sub-logger attribute, the 2 context attributes and both writers | 631 | 0 |
+| Sub-benchmark                              | What It Adds                                                      | ns/op | allocs/op |
+|--------------------------------------------|-------------------------------------------------------------------|-------|-----------|
+| `one-writer`                               | Baseline: one JSON writer                                         | 209   | 0         |
+| `json-and-text-writers`                    | Adds a text writer written in the same call                       | 430   | 0         |
+| `context-attribs`                          | Adds 2 attributes from the message's `context.Context`            | 260   | 0         |
+| `recorded-and-context-attribs-two-writers` | Adds a sub-logger attribute, 2 context attributes, and both writers | 631   | 0         |
 
 ## Performance Analysis
 
-### JSON Output Speed Ranking (fastest to slowest)
-1. **zerolog** - Fastest for JSON output across all scenarios (32-164 ns/op)
-2. **golog** - Faster than zap in every scenario except accumulated context (151-296 ns/op)
-3. **zap** - Strong performance (180-493 ns/op)
-4. **slog** - Good performance from standard library (228-798 ns/op)
-5. **logrus** - Slowest of the tested libraries (632-2634 ns/op)
+### Speed Rankings (Fastest to Slowest)
 
-### Text/Console Output Speed Ranking (fastest to slowest)
-1. **golog** - Fastest for text output (237 ns/op, 0 allocs)
-2. **zap** - Strong text formatting performance (323 ns/op)
-3. **slog** - Good text formatting (361 ns/op)
-4. **logrus** - Moderate performance (663 ns/op)
-5. **zerolog** - ConsoleWriter is significantly slower (1390 ns/op, 42 allocs)
+**JSON output:**
 
-### Memory Allocation Ranking (lowest to highest)
-1. **golog** and **zerolog** - Zero allocations in every JSON scenario; golog also for text
-2. **zap** - Minimal allocations (0-4 per log)
-3. **slog** - Variable allocations (0-8 per log depending on scenario)
-4. **logrus** - Highest allocations (528-3403 B/op)
+1. **zerolog** — Fastest for JSON across all scenarios (32–164 ns/op).
+2. **golog** — Faster than zap in every JSON scenario except accumulated context (151–296 ns/op).
+3. **zap** — Strong JSON performance (180–493 ns/op).
+4. **slog** — Solid standard library performance (228–798 ns/op).
+5. **logrus** — Slowest of the tested libraries (632–2634 ns/op).
 
-### Key Observations
+**Text/console output:**
 
-**zerolog's Zero-Allocation Design**
-- Uses a fluent API with sync.Pool for zero allocations in JSON mode
-- Optimized for high-throughput JSON logging scenarios
-- Fastest for JSON output (32-164 ns/op)
-- **Important**: ConsoleWriter for text output is significantly slower (1390 ns/op) with 42 allocations per log entry—this is a known limitation of zerolog's text formatting
+1. **golog** — Fastest for text output (237 ns/op, 0 allocs).
+2. **zap** — 323 ns/op (4 allocs).
+3. **slog** — 361 ns/op (3 allocs).
+4. **logrus** — 663 ns/op (15 allocs).
+5. **zerolog** — `ConsoleWriter` is much slower (1390 ns/op, 42 allocs).
 
-**zap's Performance**
-- Excellent balance of speed and features
-- More allocations than zerolog but still minimal
-- Strong performance with complex fields (180-493 ns/op)
-- Slightly faster than golog with accumulated context (250 vs 255 ns/op)
-- Good text/console output performance (323 ns/op)
+**Memory allocations (lowest to highest):**
 
-**golog's Zero-Allocation Design**
-- Zero allocations in all seven scenarios: JSON, text, complex fields and a sub-logger with attributes
-- Faster than slog for JSON: 151 vs 228 ns/op (simple), 216 vs 507 ns/op (with fields)
-- Faster than zap: 151 vs 180 ns/op (simple), 216 vs 315 ns/op (4 fields), 296 vs 493 ns/op (10 fields)
-- Complex fields (error, time): 224 ns/op with 0 allocs vs zap's 325 ns/op with 1 alloc
-- Disabled logging at 30 ns/op with 0 allocs; slog is faster (25 ns/op) but allocates 3 times
-- **Fastest text output** (237 ns/op, 0 allocs) faster than zap (323 ns/op) and slog (361 ns/op)
-- Writes one message to several writers and adds context attributes without allocating
+1. **golog** — 0 allocs/op across all 7 scenarios (JSON, text, complex fields, sub-loggers, disabled).
+2. **zerolog** — 0 allocs/op in all JSON and disabled scenarios, 42 allocs/op for text output.
+3. **zap** — 0–4 allocs/op (0–705 B/op).
+4. **slog** — 0–8 allocs/op (0–240 B/op).
+5. **logrus** — 6–54 allocs/op (528–3403 B/op).
 
-**slog's Standard Library Benefits**
-- No external dependencies
-- Good performance for a standard library solution
-- Built-in support in Go 1.21+
-- Solid text output performance (361 ns/op)
+### Key Takeaways
 
-**logrus Performance**
-- Mature library with wide adoption
-- Slower and more allocations than modern alternatives
-- Consider migrating to newer libraries for performance-critical applications
+- **golog**: Zero allocations across all 7 scenarios — including text output, complex fields (`error`, `time.Time`), sub-loggers, context attributes, and multi-writer output. Faster than zap and slog in 6 of 7 scenarios, and fastest overall for uncolored text output (237 ns/op).
+- **zerolog**: Fastest for pure JSON logging (32–164 ns/op, 0 allocs) and disabled levels (2.9 ns/op), but `ConsoleWriter` text output is ~6× slower than golog (1390 ns/op, 42 allocs).
+- **zap**: Balanced speed and features across JSON (180–493 ns/op) and text (323 ns/op), edging out golog slightly on accumulated context (250 vs. 255 ns/op) with 1 allocation.
+- **slog**: Built into Go's standard library (zero external dependencies), faster than golog when disabled (25 vs. 30 ns/op, though with 3 allocations), and solid text output (361 ns/op).
+- **logrus**: Mature and widely adopted, but substantially slower and higher-allocating than modern alternatives.
 
 ## When to Choose Each Library
 
-**Choose golog when:**
-- You need flexible configuration options
-- Multiple output formats and writers are required
-- Zero allocations when disabled is important
-- Integration with existing domonda ecosystem
-
-**Choose zerolog when:**
-- Raw performance is critical
-- High-throughput logging is needed
-- Minimizing allocations is important
-
-**Choose zap when:**
-- You need excellent performance with rich features
-- Production logging at scale
-- Strong typing is important
-
-**Choose slog when:**
-- You prefer standard library solutions
-- Go 1.21+ is available
-- Good-enough performance with no dependencies
-
-
-**Choose logrus when:**
-- You have existing code using it
-- Performance is not a primary concern
-- Wide plugin ecosystem is needed
+- **golog**: You want zero-allocation logging for both JSON and text, multiple simultaneous writers, `context.Context` attribute merging, protected inherited keys, or generic typed field methods.
+- **zerolog**: Raw JSON throughput is the primary requirement and text/console speed is not a bottleneck.
+- **zap**: You prefer variadic typed `zap.Field` arguments and zap's ecosystem.
+- **slog**: You want zero third-party dependencies (you can also adopt golog later as a `slog` backend via `goslog`).
+- **logrus**: You maintain an existing codebase already built around logrus and its hooks.
 
 ## References
 
