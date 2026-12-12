@@ -8,12 +8,12 @@ const (
 	// AllLevelsActive allows all log levels.
 	AllLevelsActive LevelFilter = 0
 
-	// AllLevelsInactive disabled all log levels.
+	// AllLevelsInactive disables all log levels.
 	AllLevelsInactive LevelFilter = 0xFFFFFFFFFFFFFFFF
 )
 
-// LevelFilter is a bit mask filter for levels 0..63,
-// where a set bit filters out and zero allows a log level.
+// LevelFilter is a 64-bit bitmask filter for levels in [LevelMin..LevelMax] (-32..31),
+// where a set bit filters out and a zero bit allows a log level.
 type LevelFilter uint64
 
 // LevelFilterOut returns a LevelFilter that filters out only the specified level.

@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Guidance for agents working in this repository.
 
@@ -34,10 +34,10 @@ Sub-packages **without** their own `go.mod` (part of the root module):
   configured from the `LOG_LEVEL` env var with terminal auto-detection (text on a TTY,
   JSON otherwise). See `log/config.go`.
 - `logfile/` — size-based rotating file writer.
-- `mempool/` — generic pooling primitives (`Pointer[T]`, `Slice[T]`) used everywhere for
-  zero-alloc reuse.
-- `tests/terminaldetection/` — Docker-based integration test of the terminal detection of the `log`
-  package, see its `README.md`.
+- `mempool/` — generic pooling primitives (`Pointer[T]`, `Slice[T]`, `Map[K, V]`) used
+  everywhere for zero-alloc reuse.
+- `tests/terminaldetection/` — Docker-based integration test of `DecideWriterConfigForTerminal`,
+  see its `README.md`.
 
 ## Build, test, lint
 

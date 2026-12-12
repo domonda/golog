@@ -76,8 +76,7 @@ func ConfigWithAdditionalWriterConfigs(parent *Config, writerConfigs ...WriterCo
 	}
 }
 
-// Parent returns the current parent Config.
-// The returned Config is the one that was set at creation or via SetParent.
+// Parent returns the parent Config set at creation.
 func (c *DerivedConfig) Parent() Config {
 	return *c.parent
 }

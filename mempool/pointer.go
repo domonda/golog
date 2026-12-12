@@ -3,18 +3,16 @@ package mempool
 import "sync"
 
 // Pointer provides a memory pool for pointers to type T to reduce allocations
-// in high-frequency logging operations. Pointers are automatically zeroed
-// when returned to the pool to prevent memory leaks and data contamination.
-//
-// This is particularly useful for pooling struct pointers that are frequently
-// allocated and deallocated in logging operations.
+// in high-frequency logging operations. Call [Pointer.ZeroAndPutBack] to zero
+// the pointed-to value before returning it to the pool (preventing memory leaks
+// and stale data), or [Pointer.PutBack] if the caller has already reset it.
 //
 // Example usage:
 //
 //	pool := &mempool.Pointer[MyStruct]{}
 //	ptr := pool.GetOrNew()
 //	ptr.Field = "value"
-//	pool.ClearAndPutBack(ptr)
+//	pool.ZeroAndPutBack(ptr)
 type Pointer[T any] struct {
 	// pool stores reusable pointer instances
 	pool sync.Pool

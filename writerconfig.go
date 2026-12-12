@@ -21,7 +21,7 @@ type WriterConfig interface {
 	// saved or transmitted.
 	// This method is intended for special circumstances like
 	// before exiting the application, it's not necessary
-	// to call it for every message in addtion to CommitMessage.
+	// to call it for every message in addition to CommitMessage.
 	FlushUnderlying()
 }
 

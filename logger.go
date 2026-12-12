@@ -33,7 +33,7 @@ func NewLogger(config Config, perMessageAttribs ...Attrib) *Logger {
 	}
 }
 
-// NewLogger returns a Logger with the given config, prefix, and per message attributes.
+// NewLoggerWithPrefix returns a Logger with the given config, prefix, and per message attributes.
 // If config is nil, then a nil Logger will be returned.
 // A nil Logger is still valid to use but will not log anything.
 // Every log message will begin with the passed prefix.
@@ -65,9 +65,9 @@ func (l *Logger) Clone() *Logger {
 	}
 }
 
-// WithCtx returns a new sub Logger with the Attribs from
-// the context add to if as per message values.
-// Returns the logger unchanged if there were no Attribs added to the context.
+// WithCtx returns a new sub-logger with the Attribs from
+// the context added to it as per-message attributes.
+// Returns the logger unchanged if no Attribs were added to the context.
 func (l *Logger) WithCtx(ctx context.Context) *Logger {
 	return l.WithClonedAttribs(AttribsFromContext(ctx)...)
 }
@@ -136,7 +136,7 @@ func (l *Logger) Config() Config {
 //
 // The returned Attribs are owned by the logger, so don't Add to them
 // and don't Free them, use Attribs.Clone for an owned copy.
-// See Logger.WithAttribs
+// See [Logger.With] and [Logger.WithClonedAttribs].
 func (l *Logger) Attribs() Attribs {
 	if l == nil {
 		return nil
@@ -173,10 +173,9 @@ func (l *Logger) RemoveAttribs() {
 	l.ctxAttribs = nil
 }
 
-// WithClonedAttribs returns a new Logger clones of the passed
-// perMessageAttribs merged with the existing Logger attribs
-// using the keys of the existing attribs to identify identical
-// attribs in the passed attribs.
+// WithClonedAttribs returns a new Logger with clones of the passed
+// perMessageAttribs merged with the existing Logger attribs,
+// keeping existing attribs when keys collide.
 func (l *Logger) WithClonedAttribs(perMessageAttribs ...Attrib) *Logger {
 	if l == nil || len(perMessageAttribs) == 0 {
 		return l
@@ -192,8 +191,8 @@ func (l *Logger) WithClonedAttribs(perMessageAttribs ...Attrib) *Logger {
 }
 
 // Prefix returns the prefix string that will be
-// added in front over every log message of the logger.
-// See Logger.WithPrefix
+// added in front of every log message of the logger.
+// See [Logger.WithPrefix].
 func (l *Logger) Prefix() string {
 	if l == nil {
 		return ""

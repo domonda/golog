@@ -81,8 +81,8 @@ func CallingFunctionName(skipFrames ...int) string {
 	return name[strings.LastIndex(name, ".")+1:]
 }
 
-// CallingFunctionPackageName returns the name of the calling function
-// without the package prefix.
+// CallingFunctionPackageName returns the package name of the calling function
+// without the import path prefix.
 //
 // The sum of the optional skipFrames
 // callstack frames will be skipped.

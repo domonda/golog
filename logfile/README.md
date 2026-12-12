@@ -1,22 +1,39 @@
 # logfile
 
-Package logfile provides file-based log writers with automatic rotation capabilities for the [golog](https://github.com/domonda/golog) logging library.
+Size-based rotating log file writer (`io.WriteCloser`) and free disk space helper for [golog](https://github.com/domonda/golog).
+
+`logfile` is a subpackage of the root `github.com/domonda/golog` module (no extra `go.mod` or external dependencies).
+
+## Contents
+
+- [Features](#features)
+- [Install](#install)
+- [Quick Start](#quick-start)
+- [How Rotation Works](#how-rotation-works)
+- [Configuration Options](#configuration-options)
+- [Write Callback](#write-callback)
+- [Low Disk Space Warning](#low-disk-space-warning)
+- [Thread Safety](#thread-safety)
+- [Methods](#methods)
+- [Standard Library Integration](#standard-library-integration)
 
 ## Features
 
-- **Automatic File Rotation**: Rotates log files based on size thresholds
-- **Thread-Safe**: Safe for concurrent use by multiple goroutines
-- **Timestamp-Based Naming**: Rotated files are named with timestamps for easy identification
-- **Configurable**: Customizable file paths, permissions, rotation sizes, and time formats
-- **Write Callback**: Get notified after every write to report errors, retry failed writes, or watch disk space
-- **Free Disk Space**: `FreeDiskSpace` returns the free space of a volume on Windows and Unix systems, to warn before the disk is full
-- **Seamless Integration**: Works with any `io.Writer` compatible logging system
+- **Size-based rotation** — rotates log files automatically before they reach or exceed a configured byte threshold.
+- **Timestamped archive names** — rotated files get timestamp suffixes (plus numeric suffixes on same-second collisions).
+- **Resilient error handling** — failed rotations don't drop log data, and transient open errors recover automatically on the next write.
+- **Thread-safe** — `Write`, `Sync`, `Close`, and `SetWriteCallback` are safe for concurrent use.
+- **Write callbacks** — get notified after every write with `(filePath, data, n, err)` to alert on errors, redirect unwritten bytes, or check free disk space.
+- **Cross-platform free disk space** — `FreeDiskSpace` reports writable free space on Windows and Unix systems.
+- **Standard `io.WriteCloser`** — works with golog or any library accepting an `io.Writer`.
 
-## Installation
+## Install
 
 ```bash
-go get github.com/domonda/golog/logfile
+go get github.com/domonda/golog
 ```
+
+Import `"github.com/domonda/golog/logfile"`.
 
 ## Quick Start
 
@@ -31,28 +48,25 @@ import (
 )
 
 func main() {
-    // Create a rotating writer that rotates at 10MB
     writer, err := logfile.NewRotatingWriter(
         "/var/log/myapp.log",                    // File path
-        logfile.RotatingWriterDefaultTimeFormat, // Time format for rotated files
+        logfile.RotatingWriterDefaultTimeFormat, // Rotated filename timestamp layout
         0644,         // File permissions
-        10*1024*1024, // Rotate at 10MB
+        10*1024*1024, // Rotate at 10 MiB
     )
     if err != nil {
         panic(err)
     }
     defer writer.Close()
 
-    // Use with golog
     config := golog.NewConfig(
         &golog.DefaultLevels,
         golog.AllLevelsActive,
         golog.NewJSONWriterConfig(writer, nil),
     )
 
-    log := golog.NewLogger(config)
-
-    log.Info("Application started").Log()
+    logger := golog.NewLogger(config)
+    logger.Info("Application started").Log()
 }
 ```
 
@@ -70,241 +84,177 @@ import (
 )
 
 func main() {
-    // Create rotating file writer
     fileWriter, err := logfile.NewRotatingWriter(
         "/var/log/myapp.log",
-        "",          // Use default time format
-        0644,        // File permissions
-        5*1024*1024, // Rotate at 5MB
+        "",          // Empty uses RotatingWriterDefaultTimeFormat
+        0644,
+        5*1024*1024, // Rotate at 5 MiB
     )
     if err != nil {
         panic(err)
     }
     defer fileWriter.Close()
 
-    // Configure logger with both console and file output
     config := golog.NewConfig(
         &golog.DefaultLevels,
         golog.AllLevelsActive,
-        // Colored text output to console
-        golog.NewTextWriterConfig(
-            os.Stdout,
-            nil,
-            log.NewStyledColorizer(),
-        ),
-        // JSON output to rotating file
+        golog.NewTextWriterConfig(os.Stdout, nil, log.NewStyledColorizer()),
         golog.NewJSONWriterConfig(fileWriter, nil),
     )
 
     logger := golog.NewLogger(config)
-
-    // Logs will appear on console in color AND be written to file in JSON
-    logger.Info("Server starting").
-        Str("host", "localhost").
-        Int("port", 8080).
-        Log()
+    logger.Info("Server starting").Str("host", "localhost").Int("port", 8080).Log()
 }
 ```
 
-### Different Log Levels to Different Files
+### Splitting Levels Across Files
 
 ```go
-package main
+allLogsWriter, err := logfile.NewRotatingWriter("/var/log/myapp.log", "", 0644, 10*1024*1024)
+if err != nil {
+    panic(err)
+}
+defer allLogsWriter.Close()
 
-import (
-    "github.com/domonda/golog"
-    "github.com/domonda/golog/logfile"
+errorLogsWriter, err := logfile.NewRotatingWriter("/var/log/myapp-errors.log", "", 0644, 5*1024*1024)
+if err != nil {
+    panic(err)
+}
+defer errorLogsWriter.Close()
+
+config := golog.NewConfig(
+    &golog.DefaultLevels,
+    golog.AllLevelsActive,
+    golog.NewJSONWriterConfig(allLogsWriter, nil),
+    golog.NewJSONWriterConfig(errorLogsWriter, nil, golog.DefaultLevels.Error.FilterOutBelow()),
 )
 
-func main() {
-    // All logs file (rotates at 10MB)
-    allLogsWriter, _ := logfile.NewRotatingWriter(
-        "/var/log/myapp.log",
-        "",
-        0644,
-        10*1024*1024,
-    )
-    defer allLogsWriter.Close()
-
-    // Errors only file (rotates at 5MB)
-    errorLogsWriter, _ := logfile.NewRotatingWriter(
-        "/var/log/myapp-errors.log",
-        "",
-        0644,
-        5*1024*1024,
-    )
-    defer errorLogsWriter.Close()
-
-    // Configure with level filtering
-    config := golog.NewConfig(
-        &golog.DefaultLevels,
-        golog.AllLevelsActive,
-        // All logs
-        golog.NewJSONWriterConfig(allLogsWriter, nil),
-        // Errors and above only
-        golog.NewJSONWriterConfig(
-            errorLogsWriter,
-            nil,
-            golog.DefaultLevels.Error.FilterOutBelow(),
-        ),
-    )
-
-    log := golog.NewLogger(config)
-
-    log.Info("This goes to all logs").Log()
-    log.Error("This goes to both all logs and error logs").Log()
-}
+logger := golog.NewLogger(config)
+logger.Info("Written to myapp.log only").Log()
+logger.Error("Written to both myapp.log and myapp-errors.log").Log()
 ```
 
 ## How Rotation Works
 
-Before a write that would make the log file reach or exceed the configured size threshold:
+Before any write that would cause the file to reach or exceed `rotateSize`:
 
-1. The current file is closed
-2. The file is renamed with a timestamp suffix (e.g., `myapp.log.2024-01-15_10:30:45`)
-3. If a file with that name already exists, a numeric suffix is added (e.g., `myapp.log.2024-01-15_10:30:45.1`)
-4. A new file is created at the original path
-5. The write that triggered the rotation goes to the new file
+1. The current file is closed.
+2. It is renamed with a timestamp suffix (e.g. `myapp.log.2024-01-15_10:30:45`).
+3. If that name already exists, a numeric suffix is appended (e.g. `myapp.log.2024-01-15_10:30:45.1`).
+4. A new file is created at the original path.
+5. The triggering write goes into the new file.
 
-Rotated files therefore stay just under the threshold.
+Rotated files therefore stay just under `rotateSize`:
 
-### Failed rotations
-
-If the rotation fails, for example because the directory of the log file is not writable,
-no data is lost:
-
-- The write that triggered the rotation still goes to the current log file,
-  which keeps growing past the threshold until a rotation succeeds.
-- `Write` returns a `*logfile.RotateError` that wraps the error of closing or renaming the file.
-  If writing the data failed too, both errors are joined with `errors.Join`.
-- The rotation is retried by the first write at least one minute after the failure,
-  so a file that can't be renamed doesn't cost extra system calls and an error for every write.
-- If opening the log file after a rotation fails, every following write tries to open it again,
-  so the writer recovers once the cause is gone.
-
-### Example File Rotation
-
-```
+```text
 # Before rotation
-myapp.log (just under 10MB)
+myapp.log                        (just under 10 MiB)
 
 # After first rotation
-myapp.log (the triggering message)
-myapp.log.2024-01-15_10:30:45 (just under 10MB)
+myapp.log                        (the triggering message)
+myapp.log.2024-01-15_10:30:45    (just under 10 MiB)
 
-# After second rotation (same second)
-myapp.log (the triggering message)
-myapp.log.2024-01-15_10:30:45 (just under 10MB)
-myapp.log.2024-01-15_10:30:45.1 (just under 10MB)
+# After second rotation within the same second
+myapp.log                        (the triggering message)
+myapp.log.2024-01-15_10:30:45    (just under 10 MiB)
+myapp.log.2024-01-15_10:30:45.1  (just under 10 MiB)
 ```
+
+### Failed Rotations
+
+If rotation fails (for example, because the log directory is not writable), no log data is lost:
+
+- The triggering write still goes to the current log file, which continues growing past `rotateSize` until rotation succeeds.
+- `Write` returns a `*logfile.RotateError` wrapping the close or rename error (joined with `errors.Join` if writing the data also failed).
+- Rotation is retried on the first write at least **one minute** after the failure, avoiding repeated failed syscalls on every write.
+- If reopening the log file after a rotation fails, subsequent writes keep attempting to reopen it so the writer recovers once the underlying issue is fixed.
 
 ## Configuration Options
 
-### NewRotatingWriter Parameters
+### Constructors
 
 ```go
 func NewRotatingWriter(
-    filePath string,      // Path to log file
-    timeFormat string,    // Time format for rotated files (empty = default)
-    filePerm os.FileMode, // File permissions (e.g., 0644)
-    rotateSize int64,     // Size in bytes (0 = no rotation)
+    filePath string,      // Path to log file (created if missing, appended if existing)
+    timeFormat string,    // Go time layout for rotated files ("" = RotatingWriterDefaultTimeFormat)
+    filePerm os.FileMode, // File permissions (e.g. 0644)
+    rotateSize int64,     // Rotation threshold in bytes (<= 0 disables rotation)
+) (*RotatingWriter, error)
+
+func NewRotatingWriterWithCallback(
+    filePath string,
+    timeFormat string,
+    filePerm os.FileMode,
+    rotateSize int64,
+    writeCallback WriteCallback, // Set before the first write (nil = no callback)
 ) (*RotatingWriter, error)
 ```
 
-`NewRotatingWriterWithCallback` takes the same parameters plus a `WriteCallback`
-that is set before the first write (`nil` = no callback), see [Write Callback](#write-callback).
+### Time Format Examples
 
-### Time Format
-
-The `timeFormat` parameter uses Go's time layout format. Common formats:
+`timeFormat` uses Go's reference time layout:
 
 ```go
-// Default format (recommended)
-logfile.RotatingWriterDefaultTimeFormat // "2006-01-02_15:04:05"
-
-// Date only
-"2006-01-02" // myapp.log.2024-01-15
-
-// Date and hour
-"2006-01-02_15" // myapp.log.2024-01-15_10
-
-// Custom format
-"2006-01-02_15-04-05" // myapp.log.2024-01-15_10-30-45
+logfile.RotatingWriterDefaultTimeFormat // "2006-01-02_15:04:05" → myapp.log.2024-01-15_10:30:45
+"2006-01-02"                            // Date only           → myapp.log.2024-01-15
+"2006-01-02_15"                         // Date and hour       → myapp.log.2024-01-15_10
+"2006-01-02_15-04-05"                   // Windows-safe        → myapp.log.2024-01-15_10-30-45
 ```
 
-### Rotation Size Guidelines
+> On Windows, avoid colons (`:`) in `timeFormat` since colons are not allowed in filenames.
+
+### Common Rotation Sizes
 
 ```go
-// No rotation (file grows indefinitely)
-0
-
-// Common sizes
-1024 * 1024           // 1 MB
-5 * 1024 * 1024       // 5 MB
-10 * 1024 * 1024      // 10 MB
-100 * 1024 * 1024     // 100 MB
-1024 * 1024 * 1024    // 1 GB
+0                   // Rotation disabled (file grows indefinitely)
+1024 * 1024         // 1 MiB
+5 * 1024 * 1024     // 5 MiB
+10 * 1024 * 1024    // 10 MiB
+100 * 1024 * 1024   // 100 MiB
+1024 * 1024 * 1024  // 1 GiB
 ```
 
 ## Write Callback
 
-`NewRotatingWriterWithCallback` creates a writer with a callback,
-and `SetWriteCallback` sets or removes it later.
-The callback is called after every `Write`, including writes that rotated the file first:
+Register a `WriteCallback` with `NewRotatingWriterWithCallback` or `SetWriteCallback` (pass `nil` to remove it). It is invoked after every `Write`, including writes that triggered a rotation:
 
 ```go
 type WriteCallback func(filePath string, data []byte, n int, err error)
 ```
 
-- `filePath` is the path of the log file
-- `data` is the slice that was passed to `Write`
-- `n` is the number of bytes of `data` written to the file, as returned by `Write`
-- `err` is the error returned by `Write`, or `nil` on success.
-  On success `n` is `len(data)`.
-  If rotating the file failed, `err` is or wraps a `*logfile.RotateError`,
-  and `data` is still written to the current log file, so `n` is `len(data)` unless writing failed too.
-  If opening or writing the file failed, `data[:n]` was written and `data[n:]` was not.
-
-Use it to report a failing log file by other means, to retry or redirect the unwritten part
-`data[n:]` of failed writes (so the part that reached the file is not written twice),
-or to check the free disk space and send an alarm when the log volume fills up:
+- **`filePath`**: path of the log file.
+- **`data`**: slice passed to `Write`.
+- **`n`**: number of bytes written to the file (`len(data)` on success).
+- **`err`**: error returned by `Write`, or `nil` on success.
+  - On rotation failure, `err` is (or wraps) `*logfile.RotateError`, and `n` is still `len(data)` unless the write also failed.
+  - On open/write failure, `data[:n]` reached the file and `data[n:]` did not (`n < len(data)`).
 
 ```go
 writer.SetWriteCallback(func(filePath string, data []byte, n int, err error) {
     if rotateErr, ok := errors.AsType[*logfile.RotateError](err); ok {
-        // The data was written, but the log file grows past the rotation size
+        // Data was written, but the log file is growing past rotateSize
         fmt.Fprintf(os.Stderr, "can't rotate log file: %s\n", rotateErr)
     }
     if n < len(data) {
-        // The log file can't be written, so report the unwritten part to stderr instead
+        // Report only the unwritten tail so written bytes aren't duplicated
         fmt.Fprintf(os.Stderr, "error writing log file %s: %s\n%s", filePath, err, data[n:])
         return
     }
-    // Warn about low disk space, see "Low disk space warning" below
     warnIfLowDiskSpace(filePath)
 })
 ```
 
-Rules for the callback:
+### Callback Rules
 
-- It is called after the writer's mutex has been released, so it can call methods
-  of the writer like `Sync`, and it is called concurrently when `Write` is called concurrently.
-- A panic in the callback is recovered and passed as error to `golog.ErrorHandler()`
-  (stderr by default). It does not change the result of `Write`.
-- It must not write to the same `RotatingWriter`, for example by logging to a golog logger
-  that uses it: every write calls the callback again, which results in an endless recursion.
-- It runs synchronously in the goroutine that called `Write`, so `Write` does not return
-  before the callback returns. Other goroutines can write in the meantime.
-  For slow work, like sending an alarm over the network, start a goroutine from the callback
-  (see below) so it does not delay the logging code.
-- It must not retain `data` after it returns, because the caller of `Write` may reuse the slice.
-  Copy `data` with `bytes.Clone` before passing it to a goroutine or keeping it in any other way.
+- **Runs unlocked and concurrently**: invoked after the writer's mutex is released, so it may call methods like `Sync`, and runs concurrently when `Write` is called concurrently.
+- **Panic recovery**: panics inside the callback are recovered and passed to `golog.ErrorHandler()` (stderr by default) without changing the return value of `Write`.
+- **No recursive writes**: never write back to the same `RotatingWriter` (e.g. through a logger backed by it) — that causes infinite recursion.
+- **Runs synchronously**: `Write` does not return until the callback finishes. Offload slow work (like network alerts) to a worker goroutine.
+- **Do not retain `data`**: the caller of `Write` may reuse the buffer once `Write` returns. Copy with `bytes.Clone` before sending to another goroutine or storing it.
 
-### Slow work in a goroutine
+### Offloading Slow Work to a Worker Goroutine
 
-Starting a goroutine per call is not safe: when the disk is full every write fails,
-so every log call would start another goroutine.
-Instead, hand the failed writes to one worker goroutine through a buffered channel:
+Do not spawn a new goroutine per failed write — when a disk fills up, every log line fails and would spawn unbounded goroutines. Instead, feed a single worker goroutine via a bounded buffered channel:
 
 ```go
 type failedWrite struct {
@@ -312,9 +262,10 @@ type failedWrite struct {
     data     []byte
     err      error
 }
+
 var (
-    failedWrites = make(chan failedWrite, 100) // Buffer for bursts of failed writes
-    dropped      atomic.Int64                  // Failed writes that did not fit into the buffer
+    failedWrites = make(chan failedWrite, 100) // Buffer for bursts
+    dropped      atomic.Int64                  // Failed writes dropped when buffer is full
     stopWorker   = make(chan struct{})
     workerDone   = make(chan struct{})
 )
@@ -325,7 +276,7 @@ handleFailedWrite := func(w failedWrite) {
             fmt.Fprintln(os.Stderr, "panic while handling failed log write:", r)
         }
     }()
-    sendAlarm(w.filePath, w.data, w.err) // Slow work, e.g. an HTTP request
+    sendAlarm(w.filePath, w.data, w.err) // Slow work, e.g. HTTP alert
 }
 
 go func() {
@@ -335,7 +286,6 @@ go func() {
         case w := <-failedWrites:
             handleFailedWrite(w)
         case <-stopWorker:
-            // Handle the failed writes that are still buffered
             for {
                 select {
                 case w := <-failedWrites:
@@ -352,62 +302,42 @@ writer.SetWriteCallback(func(filePath string, data []byte, n int, err error) {
     if err == nil {
         return
     }
-    // data[:n] reached the file, so only pass on the unwritten rest
     select {
     case failedWrites <- failedWrite{filePath: filePath, data: bytes.Clone(data[n:]), err: err}:
     default:
-        dropped.Add(1) // Never block the logging code
+        dropped.Add(1) // Never block logging callers
     }
 })
 
-// Shutdown: remove the callback, then stop the worker
-// after it has handled the buffered failed writes
+// Shutdown: remove callback, then stop and drain the worker
 writer.SetWriteCallback(nil)
 close(stopWorker)
 <-workerDone
 ```
 
-Why it is written this way:
+Key design points:
 
-- **One worker goroutine** limits the goroutines and memory used when every write fails,
-  and handles the failed writes in the order the callbacks were called.
-  With concurrent writes that order can differ from the order of the writes,
-  because the callback runs after the writer's mutex has been released.
-- **`bytes.Clone(data[n:])`** because the caller of `Write` reuses the slice after the callback returns,
-  and only the unwritten part `data[n:]` needs handling.
-  Copying allocates, so the callback copies only after a failed write.
-- **Non-blocking send**: when the buffer is full, the failed write is counted as dropped
-  instead of making the logging code wait.
-- **`recover` in the worker**, because the `RotatingWriter` only recovers panics in the callback
-  itself, not in goroutines started by it.
-- **The channel is never closed.** A `Write` running concurrently with the shutdown can still call
-  the callback, even after `SetWriteCallback(nil)` returned, and sending on a closed channel panics.
-  The worker is stopped with `stopWorker` instead. A failed write sent by such a `Write`
-  after the worker stopped stays unhandled in the buffer.
-- **The worker does not log to the same `RotatingWriter`**, which would fail again
-  and feed the worker its own errors.
+- **Single worker goroutine** bounds memory and goroutines when every write fails, processing callbacks in arrival order (note that under concurrent writes, callback order can differ from write order because the mutex is released before invoking the callback).
+- **`bytes.Clone(data[n:])`** copies only the unwritten tail and only on failure, avoiding allocations on the happy path.
+- **Non-blocking send** drops excess alerts instead of stalling application goroutines.
+- **Worker-side `recover`** catches panics in the background goroutine (`RotatingWriter` only recovers panics in the callback itself).
+- **Never close `failedWrites`**: an in-flight `Write` can still invoke the callback after `SetWriteCallback(nil)` returns, and sending on a closed channel panics. Use `stopWorker` instead.
 
-The runnable version is `ExampleRotatingWriter_SetWriteCallback` in [example_test.go](example_test.go).
+See the runnable version `ExampleRotatingWriter_SetWriteCallback` in [example_test.go](example_test.go).
 
-Pass `nil` to `SetWriteCallback` to remove the callback.
+## Low Disk Space Warning
 
-### Low disk space warning
+`FreeDiskSpace(path)` returns the bytes writable by the current process on the volume containing `path` (a file or directory), excluding space reserved for the superuser. Supported on Windows and Unix (Linux, macOS, BSDs, Solaris, illumos, AIX); returns an error wrapping `errors.ErrUnsupported` on unsupported platforms.
 
-`FreeDiskSpace(path)` returns the bytes that the process can still write to the volume
-that contains `path`, which can be a file or a directory.
-Space reserved for the superuser is not included.
-It works on Windows and on Unix systems like Linux, macOS, the BSDs, Solaris, illumos and AIX,
-and returns an error wrapping `errors.ErrUnsupported` on other platforms.
-
-Use it in the write callback to warn while there is still time to act,
-before every write fails because the disk is full:
+Use it in a write callback to alert before the volume fills up completely:
 
 ```go
 const (
     rotateSize   = 10 * 1024 * 1024   // Rotate at 10 MiB
-    minFreeSpace = 1024 * 1024 * 1024 // Warn when less than 1 GiB is free
+    minFreeSpace = 1024 * 1024 * 1024 // Warn below 1 GiB free (room for ~100 rotated files)
 )
-var reported atomic.Bool // Report only once, so the alarm is not repeated for every write
+
+var reported atomic.Bool
 
 writer, err := logfile.NewRotatingWriterWithCallback(
     "/var/log/app.log", "", 0644, rotateSize,
@@ -420,7 +350,7 @@ writer, err := logfile.NewRotatingWriterWithCallback(
             return
         }
         if reported.Swap(true) {
-            return // Another goroutine reported it at the same time
+            return // Another goroutine already reported it
         }
         if checkErr != nil {
             fmt.Fprintln(os.Stderr, "can't check free disk space for the log file:", checkErr)
@@ -431,80 +361,58 @@ writer, err := logfile.NewRotatingWriterWithCallback(
 )
 ```
 
-- **Reported only once**, so the alarm is not repeated for every write.
-  The atomic `Swap` lets only one of the goroutines that write concurrently report it.
-- **Checked after every write** until it has been reported,
-  which costs one or two system calls per write.
-- **The threshold leaves room for 100 rotated files**,
-  because the rotated files keep using space until they are deleted.
-- **The warning goes to stderr**, not to a logger that writes to the same `RotatingWriter`,
-  because that would call the callback again. Hand slow work like sending an alarm
-  to a worker goroutine as shown in [Slow work in a goroutine](#slow-work-in-a-goroutine).
+- Uses `atomic.Bool.Swap(true)` so the warning fires only once, even under concurrent writes.
+- Costs one or two syscalls per write until the threshold is crossed.
+- Writes the warning to stderr (or a worker goroutine) rather than back to `RotatingWriter`.
 
-The compiled version is `ExampleFreeDiskSpace` in [example_test.go](example_test.go).
-It simulates a volume that runs out of space with `MockFreeDiskSpace`, a helper that only the tests
-of this package can use, and prints the warning to stdout, so `go test` checks that it is reported only once.
-`ExampleFreeDiskSpace_opsHubWarning` sends the warning to an ops hub instead,
-for a simulated small volume that fills up with the log files.
+See runnable examples `ExampleFreeDiskSpace` and `ExampleFreeDiskSpace_opsHubWarning` in [example_test.go](example_test.go).
 
 ## Thread Safety
 
-`RotatingWriter` is fully thread-safe. All operations (Write, Sync, Close) are protected by an internal mutex, making it safe to use from multiple goroutines simultaneously.
-
-```go
-// Safe to use from multiple goroutines
-go func() {
-    log.Info("From goroutine 1").Log()
-}()
-
-go func() {
-    log.Info("From goroutine 2").Log()
-}()
-```
+`RotatingWriter` is safe for concurrent use across goroutines. `Write`, `Sync`, `Close`, and `SetWriteCallback` synchronize file access with an internal mutex (and `Write` releases the mutex before invoking the write callback).
 
 ## Methods
 
-### Write([]byte) (int, error)
-
-Writes data to the log file. Automatically rotates if size threshold is exceeded.
-
-### SetWriteCallback(WriteCallback)
-
-Sets a callback that is called after every write with the log file path,
-the data passed to `Write`, the number of bytes written and the write error. See [Write Callback](#write-callback).
-
-### Sync() error
-
-Flushes buffered data to disk. Useful for ensuring logs are persisted before shutdown.
+| Method                                     | Description |
+|--------------------------------------------|-------------|
+| `Write(msg []byte) (int, error)`           | Writes `msg`, rotating first if the file would reach or exceed `rotateSize`. |
+| `SetWriteCallback(callback WriteCallback)` | Registers or clears (`nil`) the post-write callback. |
+| `Sync() error`                             | Calls `os.File.Sync` to flush OS buffers to storage (no-op if no file is currently open). |
+| `Close() error`                            | Closes the underlying file and prevents subsequent writes from reopening it. Does **not** call `Sync`; call `Sync()` first if you need durability guarantees before closing. |
+| `FilePath() string`                        | Returns the cleaned log file path. |
+| `TimeFormat() string`                      | Returns the timestamp layout used for rotated filenames. |
+| `RotateSize() int64`                       | Returns the rotation threshold in bytes (`<= 0` means rotation is disabled). |
 
 ```go
 defer func() {
-    writer.Sync()  // Ensure all data is written
-    // Do something else...
-    writer.Close() // Note that Close also writes all buffered data to disk
+    _ = writer.Sync()  // Flush buffered data to storage
+    _ = writer.Close() // Close the file descriptor
 }()
 ```
 
-## Integration with Standard Library
+## Standard Library Integration
 
-Since `RotatingWriter` implements `io.Writer`, it can be used with any logging library that accepts an `io.Writer`:
+Because `RotatingWriter` implements `io.Writer`, it works with the standard `log` package as well:
 
 ```go
-// Standard library log
 import "log"
 
-writer, _ := logfile.NewRotatingWriter("/var/log/app.log", "", 0644, 10*1024*1024)
+writer, err := logfile.NewRotatingWriter("/var/log/app.log", "", 0644, 10*1024*1024)
+if err != nil {
+    panic(err)
+}
 defer writer.Close()
 
 log.SetOutput(writer)
-log.Println("This will be written to a rotating log file")
+log.Println("Written to a rotating log file")
 ```
+
+## See Also
+
+- [golog pkg.go.dev documentation](https://pkg.go.dev/github.com/domonda/golog)
+- [Main golog README](../README.md)
+- [`logsentry` module](../logsentry/README.md) — `NewLogfileWriteCallback` for reporting log file errors to Sentry
 
 ## License
 
 This package is part of the [golog](https://github.com/domonda/golog) project and is licensed under the MIT License.
-
-## See Also
-
-- [golog documentation](https://pkg.go.dev/github.com/domonda/golog)
-- [Main golog README](https://github.com/domonda/golog)

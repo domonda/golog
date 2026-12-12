@@ -60,7 +60,8 @@ type WriterConfig struct {
 }
 
 // NewWriterConfig returns a new WriterConfig for a sentry.Hub.
-// Any values passed as extra will be added to every log messsage.
+// Panics if hub or format is nil.
+// Any values passed as extra will be added to the "log" context of every event.
 // The map is copied, so changing it afterwards has no effect,
 // but the values in it are shared with every event and must not be changed.
 //

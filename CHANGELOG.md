@@ -10,6 +10,20 @@ lockstep with the root module, e.g. `v1.0.7`, `logsentry/v1.0.7`, `goslog/v1.0.7
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-12
+
+### Changed
+
+- **Repository documentation and Go doc comments:** reorganized and tightened `README.md`, `doc.go`, `AGENTS.md`, `goslog/README.md`, `logfile/README.md`, `logsentry/README.md`, `benchmarks/README.md`, `tests/terminaldetection/README.md`, and Go doc comments across all packages so setup, formatting, redaction, pooling, and error handling are easier to scan and stay aligned across modules.
+
+### Fixed
+
+- **Documentation errors and misleading examples:** fixed broken or outdated API examples, signatures, and behavior descriptions across the READMEs and Go doc comments, including:
+  - Corrected `goslog` handler and `slogtest.TestHandler` examples, documented `WithAttrs` slice-ownership rules, and fixed ignored errors in rotating-file and file-writer examples.
+  - Clarified `StructFields` / `TaggedStructFields` `,redact` scope versus `Message.Any`, `Message.AsJSON`, and `encoding/json.Marshal`, including the value-receiver requirement for `Loggable`, `json.Marshaler`, and `encoding.TextMarshaler`.
+  - Documented `(*Message)(nil).LogAndPanic()` panicking on a nil `*Message`, `DynDerivedConfig` safe concurrent reconfiguration rules, `ContextWithOwnedAttribs` ownership in inline examples, and safe `golog.SetErrorHandler` / `logsentry.WithContextHub` usage.
+  - Fixed doc link formatting, typoed method/type references, and outdated Go version and module notes.
+
 ## [1.5.0] - 2026-11-26
 
 ### Changed

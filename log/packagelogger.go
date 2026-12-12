@@ -11,8 +11,8 @@ var (
 	// See NewPackageLogger
 	PackageRegistry golog.Registry
 
-	// AddImportPathToPackageLogger controls weather the package import path
-	// will be logged as value "pkg" with every package logger message.
+	// AddImportPathToPackageLogger controls whether the package import path
+	// will be logged as attribute "pkg" with every package logger message.
 	AddImportPathToPackageLogger = false
 )
 
@@ -20,10 +20,9 @@ var (
 // where every log message will be prefixed with pkgName.
 //
 // Note that pkgName is the name, not the import path of the package.
-// It still has to be unique for all package loggers because
-// the logger config is added to PackageRegistry by pkgName.
-// The PackageRegistry can be used to change package logging
-// configurations at runtime.
+// It still has to be unique across all package loggers because
+// the logger config is registered in PackageRegistry by pkgName.
+// PackageRegistry can be used to inspect registered package logging configurations.
 //
 // If any filters are passed then they take precedence before the parent Config filter.
 // But if an environment variable "LOG_LEVEL_PKG_" + pkgName is defined
@@ -42,9 +41,9 @@ func NewNamedPackageLogger(pkgName string, filters ...golog.LevelFilter) *golog.
 // NewPackageLogger creates a logger for a package
 // where every log message will be prefixed with the package name.
 //
-// The package name has to be unique for all package loggers because
-// the logger config is added to PackageRegistry by pkgName.
-// The PackageRegistry can be used to change package logging configurations at runtime.
+// The package name has to be unique across all package loggers because
+// the logger config is registered in PackageRegistry by pkgName.
+// PackageRegistry can be used to inspect registered package logging configurations.
 //
 // If any filters are passed then they take precedence before the parent Config filter.
 // But if an environment variable "LOG_LEVEL_PKG_" + pkgName is defined

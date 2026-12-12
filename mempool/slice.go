@@ -7,8 +7,7 @@ import "sync"
 // when returned to the pool to prevent memory leaks and data contamination.
 //
 // The pool maintains a minimum capacity (MinCap) for newly allocated slices
-// and can reuse slices with sufficient capacity, even if they're smaller
-// than the requested capacity.
+// and reuses pooled slices that have at least the requested capacity.
 //
 // Example usage:
 //

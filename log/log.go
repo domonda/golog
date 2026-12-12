@@ -25,7 +25,7 @@ import (
 	"github.com/domonda/golog"
 )
 
-// HTTPMiddlewareHandler returns a HTTP middleware handler that passes through a UUID requestID.
+// HTTPMiddlewareHandler returns an HTTP middleware handler that passes through a UUID requestID.
 //
 // The requestID will be added as UUID [golog.Attrib] to the [http.Request] before calling the next handler.
 // If available the X-Request-ID or X-Correlation-ID HTTP request header will be used as requestID.
@@ -45,7 +45,7 @@ func HTTPMiddlewareHandler(next http.Handler, level golog.Level, message string,
 	return golog.HTTPMiddlewareHandler(next, Logger, level, message, onlyHeaders...)
 }
 
-// HTTPMiddlewareFunc returns a HTTP middleware function that passes through a UUID requestID.
+// HTTPMiddlewareFunc returns an HTTP middleware function that passes through a UUID requestID.
 //
 // The requestID will be added as UUID [golog.Attrib] to the [http.Request] before calling the next handler.
 // If available the X-Request-ID or X-Correlation-ID HTTP request header will be used as requestID.
@@ -79,8 +79,8 @@ func WithPrefix(prefix string) *golog.Logger {
 	return Logger.WithPrefix(prefix)
 }
 
-// WithCtx returns a new golog.Logger with the
-// PerMessageValues from a context logger appended to this package's Logger.
+// WithCtx returns a new [golog.Logger] with the attributes from ctx
+// appended to this package's [Logger].
 func WithCtx(ctx context.Context) *golog.Logger {
 	return Logger.WithCtx(ctx)
 }
@@ -110,18 +110,18 @@ func NewMessage(ctx context.Context, level golog.Level, text string) *golog.Mess
 	return Logger.NewMessage(ctx, level, text)
 }
 
-// NewMessagef starts a new message formatted using `fmt.Sprintf`
+// NewMessagef starts a new message formatted using fmt.Sprintf.
 func NewMessagef(ctx context.Context, level golog.Level, format string, args ...any) *golog.Message {
 	return Logger.NewMessagef(ctx, level, format, args...)
 }
 
-// FatalAndPanic is a shortcut for `Fatalf("%v", p).LogAndPanic()`,
-// which formats p safely like fmt.Sprint(p)
+// FatalAndPanic is a shortcut for Fatalf("%v", p).LogAndPanic(),
+// which formats p safely like fmt.Sprint(p).
 func FatalAndPanic(p any) {
 	Fatalf("%v", p).LogAndPanic()
 }
 
-// FatalfAndPanic is a shortcut for `Fatalf(format, args...).LogAndPanic()`
+// FatalfAndPanic is a shortcut for Fatalf(format, args...).LogAndPanic().
 func FatalfAndPanic(format string, args ...any) {
 	Fatalf(format, args...).LogAndPanic()
 }
