@@ -30,28 +30,28 @@ func TestHandler_BasicLogging(t *testing.T) {
 // TestHandler_AllLevels tests logging at all standard levels
 func TestHandler_AllLevels(t *testing.T) {
 	tests := []struct {
-		name          string
-		logFunc       func(*slog.Logger, string)
+		name           string
+		logFunc        func(*slog.Logger, string)
 		wantGologLevel golog.Level
 	}{
 		{
-			name:          "Debug",
-			logFunc:       func(l *slog.Logger, msg string) { l.Debug(msg) },
+			name:           "Debug",
+			logFunc:        func(l *slog.Logger, msg string) { l.Debug(msg) },
 			wantGologLevel: golog.DefaultLevels.Debug,
 		},
 		{
-			name:          "Info",
-			logFunc:       func(l *slog.Logger, msg string) { l.Info(msg) },
+			name:           "Info",
+			logFunc:        func(l *slog.Logger, msg string) { l.Info(msg) },
 			wantGologLevel: golog.DefaultLevels.Info,
 		},
 		{
-			name:          "Warn",
-			logFunc:       func(l *slog.Logger, msg string) { l.Warn(msg) },
+			name:           "Warn",
+			logFunc:        func(l *slog.Logger, msg string) { l.Warn(msg) },
 			wantGologLevel: golog.DefaultLevels.Warn,
 		},
 		{
-			name:          "Error",
-			logFunc:       func(l *slog.Logger, msg string) { l.Error(msg) },
+			name:           "Error",
+			logFunc:        func(l *slog.Logger, msg string) { l.Error(msg) },
 			wantGologLevel: golog.DefaultLevels.Error,
 		},
 	}
@@ -268,10 +268,10 @@ func TestHandler_MultipleGroups(t *testing.T) {
 // TestHandler_Enabled tests the Enabled method
 func TestHandler_Enabled(t *testing.T) {
 	tests := []struct {
-		name         string
-		filterLevel  golog.Level
-		checkLevel   slog.Level
-		wantEnabled  bool
+		name        string
+		filterLevel golog.Level
+		checkLevel  slog.Level
+		wantEnabled bool
 	}{
 		{
 			name:        "Info enabled when filter is Debug",

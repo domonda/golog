@@ -10,6 +10,18 @@ lockstep with the root module, e.g. `v1.0.7`, `logsentry/v1.0.7`, `goslog/v1.0.7
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-28
+
+### Fixed
+
+- `Message.StrBytesMax` no longer decodes one rune past `maxNumRunes` when
+  checking for valid UTF-8. Previously, invalid or incomplete UTF-8 bytes
+  immediately after the limit caused the whole value to be encoded with
+  `BinaryEncoder` (base64 by default) instead of logging the valid prefix as
+  text (for example, `StrBytesMax("body", []byte("hello\xe2\x82"), 5)` logged
+  `"aGVsb"` and now logs `"hello"`). Invalid UTF-8 within the limit is still
+  encoded with `BinaryEncoder`.
+
 ## [1.5.1] - 2026-12-12
 
 ### Changed
@@ -781,7 +793,9 @@ lockstep with the root module, e.g. `v1.0.7`, `logsentry/v1.0.7`, `goslog/v1.0.7
   attrib type for zero-allocation `time.Time` logging, and the `tag-release`
   versioning script.
 
-[Unreleased]: https://github.com/domonda/golog/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/domonda/golog/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/domonda/golog/compare/v1.5.1...v1.5.2
+[1.5.1]: https://github.com/domonda/golog/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/domonda/golog/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/domonda/golog/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/domonda/golog/compare/v1.3.2...v1.4.0

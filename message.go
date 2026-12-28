@@ -2089,8 +2089,8 @@ func bytesAsString(val []byte) string {
 // The logged string is truncated at maxNumRunes runes.
 // Only the first maxNumRunes runes are checked for valid UTF-8,
 // so a text cut within a rune after them is still logged as text.
-// If maxNumRunes is <= 0 then the bytes are logged as is.
-// See Message.StrBytes.
+// If maxNumRunes is <= 0 then all bytes are checked and logged
+// without truncation like with Message.StrBytes.
 func (m *Message) StrBytesMax(key string, val []byte, maxNumRunes int) *Message {
 	if maxNumRunes <= 0 {
 		return m.StrBytes(key, val)
@@ -2103,8 +2103,8 @@ func (m *Message) StrBytesMax(key string, val []byte, maxNumRunes int) *Message 
 	}
 	// Decode only up to maxNumRunes runes instead of checking
 	// and converting all bytes, which can be a large request body
-	numRunes := 0
-	for byteIndex := 0; byteIndex < len(val); {
+	byteIndex := 0
+	for numRunes := 0; numRunes < maxNumRunes && byteIndex < len(val); numRunes++ {
 		r, size := utf8.DecodeRune(val[byteIndex:])
 		if r == utf8.RuneError && size <= 1 {
 			// Invalid UTF-8, a valid U+FFFD has a size of 3.
@@ -2113,13 +2113,9 @@ func (m *Message) StrBytesMax(key string, val []byte, maxNumRunes int) *Message 
 			// every byte with at least one character.
 			return m.StrMax(key, BinaryEncoder(val[:min(len(val), maxNumRunes)]), maxNumRunes)
 		}
-		numRunes++
-		if numRunes > maxNumRunes {
-			return m.Str(key, string(val[:byteIndex]))
-		}
 		byteIndex += size
 	}
-	return m.Str(key, string(val))
+	return m.Str(key, string(val[:byteIndex]))
 }
 
 // Request logs a http.Request including values added to the request context.

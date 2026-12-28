@@ -2038,12 +2038,15 @@ func TestMessage_ByteMethods(t *testing.T) {
 		{name: "StrBytesMax truncated", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("äbc"), 2) }, json: `"b":"äb"`},
 		{name: "StrBytesMax shorter", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("ab"), 5) }, json: `"b":"ab"`},
 		{name: "StrBytesMax no max", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("abc"), 0) }, json: `"b":"abc"`},
+		{name: "StrBytesMax negative max", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("he\xff"), -1) }, json: `"b":"aGX_"`},
 		{name: "StrBytesMax replacement char", log: func(m *Message) *Message { return m.StrBytesMax("b", replacementChar, 5) }, json: "\"b\":\"a\uFFFDb\""},
 		{name: "StrBytesMax binary truncated", log: func(m *Message) *Message { return m.StrBytesMax("b", binary, 2) }, json: `"b":"__"`},
 		{name: "StrBytesMax nil", log: func(m *Message) *Message { return m.StrBytesMax("b", nil, 2) }, json: `"b":null`},
 		// Only the logged runes are checked for valid UTF-8, so a text
 		// cut within a rune after them is no binary data
 		{name: "StrBytesMax invalid after max", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("hello world\xe2\x82"), 5) }, json: `"b":"hello"`},
+		{name: "StrBytesMax incomplete rune immediately after max", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("hello\xe2\x82"), 5) }, json: `"b":"hello"`},
+		{name: "StrBytesMax invalid after multibyte prefix", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("a界\xff"), 2) }, json: `"b":"a界"`},
 		{name: "StrBytesMax invalid within max", log: func(m *Message) *Message { return m.StrBytesMax("b", []byte("he\xffllo"), 3) }, json: `"b":"aGX"`},
 		{name: "JSON", log: func(m *Message) *Message { return m.JSON("b", []byte(`{ "a": [1, 2] }`)) }, json: `"b":{"a":[1,2]}`},
 		{name: "JSON invalid", log: func(m *Message) *Message { return m.JSON("b", []byte(`{`)) }, json: `"b":"{"`},
